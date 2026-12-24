@@ -1,5 +1,8 @@
 node_modules/
-.next/
+out/
 dist/
+*.db
+.DS_Store
+.next/
 build/
 *.log

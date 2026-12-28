@@ -34,7 +34,10 @@
     "entitlements": "build/entitlements.mac.plist",
     "entitlementsInherit": "build/entitlements.mac.plist"
   },
-  "npmRebuild": true,
-  "nodeGypRebuild": true,
-  "buildDependenciesFromSource": true
+  "npmRebuild": false,
+  "nodeGypRebuild": false,
+  "buildDependenciesFromSource": false,
+  "asarUnpack": [
+    "**/node_modules/better-sqlite3/**/*"
+  ]
 }

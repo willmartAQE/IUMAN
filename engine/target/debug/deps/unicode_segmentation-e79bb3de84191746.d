@@ -1,0 +1,9 @@
+/Users/lucaperini/Downloads/LocalGravity/engine/target/debug/deps/unicode_segmentation-e79bb3de84191746.d: /Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/lib.rs /Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/grapheme.rs /Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/sentence.rs /Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/word.rs /Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/tables.rs
+
+/Users/lucaperini/Downloads/LocalGravity/engine/target/debug/deps/libunicode_segmentation-e79bb3de84191746.rmeta: /Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/lib.rs /Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/grapheme.rs /Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/sentence.rs /Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/word.rs /Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/tables.rs
+
+/Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/lib.rs:
+/Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/grapheme.rs:
+/Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/sentence.rs:
+/Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/word.rs:
+/Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/tables.rs:

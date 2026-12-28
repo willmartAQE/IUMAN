@@ -1,0 +1,1 @@
+candle_transformers::models::llama::Config: From<LlamaConfig>

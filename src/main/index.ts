@@ -2,7 +2,17 @@ import { app, BrowserWindow, shell } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { registerIpcHandlers } from './ipc/handlers'
-import { initDatabase } from './database'
+import { initDatabase, getSettings } from './database'
+import { engineManager } from './engine'
+
+// Cattura errori non gestiti
+process.on('uncaughtException', (error) => {
+  console.error('Uncaught Exception:', error)
+})
+
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled Rejection:', reason)
+})
 
 function createWindow(): void {
   const mainWindow = new BrowserWindow({
@@ -14,11 +24,13 @@ function createWindow(): void {
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 16, y: 16 },
     backgroundColor: '#0f0f11',
+    icon: join(__dirname, '../../build/icon.png'),
     webPreferences: {
-      preload: join(__dirname, '../preload/index.mjs'),
+      preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      webviewTag: true,
       // Blocca navigazione fuori dall'app
       webSecurity: true
     }
@@ -53,6 +65,13 @@ app.whenReady().then(() => {
   // Inizializza database
   initDatabase()
 
+  // Carica settings e configura engine manager
+  const settings = getSettings()
+  engineManager.configure(settings)
+
+  // Avvia health check periodico
+  engineManager.startHealthCheck()
+
   // Registra handler IPC
   registerIpcHandlers()
 
@@ -64,6 +83,9 @@ app.whenReady().then(() => {
 })
 
 app.on('window-all-closed', () => {
+  // Ferma health check
+  engineManager.stopHealthCheck()
+  
   if (process.platform !== 'darwin') {
     app.quit()
   }

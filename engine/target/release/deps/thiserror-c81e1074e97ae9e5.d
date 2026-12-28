@@ -1,0 +1,14 @@
+/Users/lucaperini/Downloads/LocalGravity/engine/target/release/deps/thiserror-c81e1074e97ae9e5.d: /Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.24/src/lib.rs /Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.24/src/aserror.rs /Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.24/src/display.rs /Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.24/src/var.rs /Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.24/src/private.rs /Users/lucaperini/Downloads/LocalGravity/engine/target/release/build/thiserror-d06be895e7043340/out/private.rs
+
+/Users/lucaperini/Downloads/LocalGravity/engine/target/release/deps/libthiserror-c81e1074e97ae9e5.rlib: /Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.24/src/lib.rs /Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.24/src/aserror.rs /Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.24/src/display.rs /Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.24/src/var.rs /Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.24/src/private.rs /Users/lucaperini/Downloads/LocalGravity/engine/target/release/build/thiserror-d06be895e7043340/out/private.rs
+
+/Users/lucaperini/Downloads/LocalGravity/engine/target/release/deps/libthiserror-c81e1074e97ae9e5.rmeta: /Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.24/src/lib.rs /Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.24/src/aserror.rs /Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.24/src/display.rs /Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.24/src/var.rs /Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.24/src/private.rs /Users/lucaperini/Downloads/LocalGravity/engine/target/release/build/thiserror-d06be895e7043340/out/private.rs
+
+/Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.24/src/lib.rs:
+/Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.24/src/aserror.rs:
+/Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.24/src/display.rs:
+/Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.24/src/var.rs:
+/Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.24/src/private.rs:
+/Users/lucaperini/Downloads/LocalGravity/engine/target/release/build/thiserror-d06be895e7043340/out/private.rs:
+
+# env-dep:OUT_DIR=/Users/lucaperini/Downloads/LocalGravity/engine/target/release/build/thiserror-d06be895e7043340/out

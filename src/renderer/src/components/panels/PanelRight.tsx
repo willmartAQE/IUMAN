@@ -1,63 +1,151 @@
 import { useAppStore } from '../../store'
+import { useEffect, useRef } from 'react'
+import { Terminal } from 'xterm'
+import { FitAddon } from '@xterm/addon-fit'
+import 'xterm/css/xterm.css'
 
 /**
- * Pannello destro: terminale + preview browser.
- * M0: UI funzionante con tab switching, placeholder per contenuto.
+ * Pannello destro: terminale integrato.
  */
 export function PanelRight(): JSX.Element {
-  const { rightPanelTab, setRightPanelTab } = useAppStore()
+  const { workspacePath } = useAppStore()
 
   return (
     <div className="flex flex-col h-full bg-lg-surface">
-      {/* Tab header */}
-      <div className="flex items-center border-b border-lg-border flex-shrink-0">
-        <button
-          onClick={() => setRightPanelTab('terminal')}
-          className={`px-4 py-2 text-xs font-medium transition-colors ${
-            rightPanelTab === 'terminal'
-              ? 'text-lg-text border-b-2 border-lg-accent'
-              : 'text-lg-text-dim hover:text-lg-text'
-          }`}
-        >
-          ⌨️ Terminale
-        </button>
-        <button
-          onClick={() => setRightPanelTab('browser')}
-          className={`px-4 py-2 text-xs font-medium transition-colors ${
-            rightPanelTab === 'browser'
-              ? 'text-lg-text border-b-2 border-lg-accent'
-              : 'text-lg-text-dim hover:text-lg-text'
-          }`}
-        >
-          🌐 Browser
-        </button>
+      {/* Header */}
+      <div className="flex items-center justify-between px-3 py-2 border-b border-lg-border flex-shrink-0">
+        <span className="text-xs font-medium text-lg-text-dim">⌨️ Terminale</span>
       </div>
 
-      {/* Contenuto tab */}
+      {/* Terminale */}
       <div className="flex-1 overflow-hidden">
-        {rightPanelTab === 'terminal' ? <TerminalPanel /> : <BrowserPanel />}
+        <TerminalPanel />
       </div>
     </div>
   )
 }
 
 /**
- * Placeholder terminale. In M3 verrà integrato xterm.js + node-pty.
+ * Terminale reale con xterm.js + node-pty
  */
 function TerminalPanel(): JSX.Element {
+  const { workspacePath } = useAppStore()
+  const terminalRef = useRef<HTMLDivElement>(null)
+  const xtermRef = useRef<Terminal | null>(null)
+  const fitAddonRef = useRef<FitAddon | null>(null)
+  const terminalIdRef = useRef<string>(`terminal-${Date.now()}`)
+
+  useEffect(() => {
+    if (!terminalRef.current || xtermRef.current) return
+
+    // Crea istanza xterm
+    const xterm = new Terminal({
+      theme: {
+        background: '#1e1e1e',
+        foreground: '#d4d4d4',
+        cursor: '#ffffff',
+        cursorAccent: '#1e1e1e',
+        selectionBackground: '#264f78',
+        black: '#000000',
+        red: '#cd3131',
+        green: '#0dbc79',
+        yellow: '#e5e510',
+        blue: '#2472c8',
+        magenta: '#bc3fbc',
+        cyan: '#11a8cd',
+        white: '#e5e5e5',
+        brightBlack: '#666666',
+        brightRed: '#f14c4c',
+        brightGreen: '#23d18b',
+        brightYellow: '#f5f543',
+        brightBlue: '#3b8eea',
+        brightMagenta: '#d670d6',
+        brightCyan: '#29b8db',
+        brightWhite: '#e5e5e5'
+      },
+      fontFamily: 'Menlo, Monaco, "Courier New", monospace',
+      fontSize: 13,
+      lineHeight: 1.2,
+      cursorBlink: true,
+      cursorStyle: 'block',
+      scrollback: 5000,
+      allowTransparency: false
+    })
+
+    const fitAddon = new FitAddon()
+    xterm.loadAddon(fitAddon)
+    xterm.open(terminalRef.current)
+    
+    // Fit dopo un breve delay per assicurare il rendering
+    setTimeout(() => fitAddon.fit(), 100)
+
+    xtermRef.current = xterm
+    fitAddonRef.current = fitAddon
+
+    // Crea il terminale nel main process
+    window.localgravity.createTerminal(terminalIdRef.current, workspacePath || undefined)
+
+    // Ascolta dati dal backend
+    const unsubData = window.localgravity.onTerminalData((id, data) => {
+      if (id === terminalIdRef.current && xtermRef.current) {
+        xtermRef.current.write(data)
+      }
+    })
+
+    const unsubExit = window.localgravity.onTerminalExit((id, code) => {
+      if (id === terminalIdRef.current) {
+        xtermRef.current?.write(`\r\n[Processo terminato con codice ${code}]\r\n`)
+      }
+    })
+
+    // Invia input al backend - questo è il fix principale
+    xterm.onData((data) => {
+      window.localgravity.writeTerminal(terminalIdRef.current, data)
+    })
+
+    // Resize handler
+    const handleResize = () => {
+      if (fitAddonRef.current && xtermRef.current) {
+        fitAddonRef.current.fit()
+        const dims = fitAddonRef.current.proposeDimensions()
+        if (dims) {
+          window.localgravity.resizeTerminal(terminalIdRef.current, dims.cols, dims.rows)
+        }
+      }
+    }
+
+    const resizeObserver = new ResizeObserver(handleResize)
+    resizeObserver.observe(terminalRef.current)
+
+    return () => {
+      unsubData()
+      unsubExit()
+      resizeObserver.disconnect()
+      window.localgravity.destroyTerminal(terminalIdRef.current)
+      xterm.dispose()
+      xtermRef.current = null
+    }
+  }, [])
+
+  // Aggiorna cwd quando workspace cambia
+  useEffect(() => {
+    if (workspacePath && xtermRef.current) {
+      window.localgravity.writeTerminal(terminalIdRef.current, `cd "${workspacePath}"\n`)
+    }
+  }, [workspacePath])
+
   return (
     <div className="flex flex-col h-full">
       {/* Toolbar terminale */}
       <div className="flex items-center justify-between px-3 py-1.5 border-b border-lg-border flex-shrink-0">
-        <span className="text-[10px] text-lg-text-dim font-mono">bash</span>
+        <span className="text-[10px] text-lg-text-dim font-mono">zsh</span>
         <div className="flex items-center gap-2">
           <button
-            className="text-[10px] text-lg-text-dim hover:text-lg-text transition-colors"
-            title="Nuovo terminale"
-          >
-            +
-          </button>
-          <button
+            onClick={() => {
+              if (xtermRef.current) {
+                xtermRef.current.clear()
+              }
+            }}
             className="text-[10px] text-lg-text-dim hover:text-lg-text transition-colors"
             title="Cancella"
           >
@@ -67,57 +155,7 @@ function TerminalPanel(): JSX.Element {
       </div>
 
       {/* Area terminale */}
-      <div className="flex-1 bg-[#0d0d0f] p-3 font-mono text-xs text-green-400 overflow-auto">
-        <div className="text-lg-text-dim mb-1">
-          LocalGravity Terminal — Milestone 0
-        </div>
-        <div className="text-lg-text-dim mb-2">
-          Il terminale interattivo (xterm.js + node-pty) sarà disponibile dalla Milestone 3.
-        </div>
-        <div className="flex items-center gap-1">
-          <span className="text-lg-success">$</span>
-          <span className="text-lg-text-dim animate-pulse">_</span>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-/**
- * Placeholder browser preview. In M4 verrà integrato Playwright.
- */
-function BrowserPanel(): JSX.Element {
-  return (
-    <div className="flex flex-col h-full">
-      {/* Barra indirizzi */}
-      <div className="flex items-center gap-2 px-3 py-1.5 border-b border-lg-border flex-shrink-0">
-        <div className="flex items-center gap-1">
-          <button className="text-[10px] text-lg-text-dim hover:text-lg-text" title="Indietro">
-            ◀
-          </button>
-          <button className="text-[10px] text-lg-text-dim hover:text-lg-text" title="Avanti">
-            ▶
-          </button>
-          <button className="text-[10px] text-lg-text-dim hover:text-lg-text" title="Ricarica">
-            ⟳
-          </button>
-        </div>
-        <div className="flex-1 bg-lg-bg rounded px-2 py-1 text-[10px] text-lg-text-dim font-mono">
-          about:blank
-        </div>
-      </div>
-
-      {/* Area browser */}
-      <div className="flex-1 bg-white flex items-center justify-center">
-        <div className="text-center px-4">
-          <div className="text-3xl mb-3">🌐</div>
-          <p className="text-xs text-gray-500 mb-1">Browser Preview</p>
-          <p className="text-[10px] text-gray-400 leading-relaxed">
-            Il browser integrato (Playwright) sarà disponibile dalla Milestone 4.<br />
-            L'agente potrà navigare il web e fare screenshot.
-          </p>
-        </div>
-      </div>
+      <div ref={terminalRef} className="flex-1 bg-[#0d0d0f] p-2" />
     </div>
   )
 }

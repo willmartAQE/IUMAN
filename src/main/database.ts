@@ -1,61 +1,117 @@
-import Database from 'better-sqlite3'
 import { join } from 'path'
 import { app } from 'electron'
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs'
+import type { EngineConfig } from './engine/types'
 
-let db: Database.Database | null = null
-
-/**
- * Inizializza il database SQLite.
- * M0: crea il file DB e le tabelle base.
- */
-export function initDatabase(): void {
-  const dbPath = join(app.getPath('userData'), 'localgravity.db')
-  db = new Database(dbPath)
-
-  // Abilita WAL mode per migliori performance
-  db.pragma('journal_mode = WAL')
-
-  // Crea tabelle base
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS settings (
-      key TEXT PRIMARY KEY,
-      value TEXT NOT NULL,
-      updated_at INTEGER NOT NULL DEFAULT (unixepoch())
-    );
-
-    CREATE TABLE IF NOT EXISTS projects (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      path TEXT NOT NULL UNIQUE,
-      mode TEXT NOT NULL DEFAULT 'coding',
-      created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-      updated_at INTEGER NOT NULL DEFAULT (unixepoch())
-    );
-
-    CREATE TABLE IF NOT EXISTS chat_sessions (
-      id TEXT PRIMARY KEY,
-      project_id TEXT NOT NULL,
-      title TEXT,
-      created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-      updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
-    );
-
-    CREATE TABLE IF NOT EXISTS messages (
-      id TEXT PRIMARY KEY,
-      session_id TEXT NOT NULL,
-      role TEXT NOT NULL CHECK(role IN ('system', 'user', 'assistant', 'tool')),
-      content TEXT NOT NULL,
-      metadata TEXT,
-      created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-      FOREIGN KEY (session_id) REFERENCES chat_sessions(id) ON DELETE CASCADE
-    );
-  `)
+interface DatabaseData {
+  settings: Record<string, unknown>
+  projects: Array<{
+    id: string
+    name: string
+    path: string
+    mode: string
+    createdAt: number
+    updatedAt: number
+  }>
+  chatSessions: Array<{
+    id: string
+    projectId: string
+    title: string | null
+    createdAt: number
+    updatedAt: number
+  }>
+  messages: Array<{
+    id: string
+    sessionId: string
+    role: 'system' | 'user' | 'assistant' | 'tool'
+    content: string
+    metadata: string | null
+    createdAt: number
+  }>
 }
 
-export function getDatabase(): Database.Database {
-  if (!db) {
-    throw new Error('Database non inizializzato')
+let dbPath: string
+let data: DatabaseData
+
+// Settings di default
+const DEFAULT_SETTINGS: EngineConfig = {
+  baseUrl: 'http://127.0.0.1',
+  port: 8080,
+  modelName: 'default',
+  contextLength: 16384,
+  maxTokens: 4096
+}
+
+// Database vuoto di default
+const DEFAULT_DATA: DatabaseData = {
+  settings: {},
+  projects: [],
+  chatSessions: [],
+  messages: []
+}
+
+/**
+ * Carica il database dal file JSON.
+ */
+function loadDatabase(): DatabaseData {
+  try {
+    if (existsSync(dbPath)) {
+      const content = readFileSync(dbPath, 'utf-8')
+      return JSON.parse(content)
+    }
+  } catch (error) {
+    console.error('[Database] Errore caricamento:', error)
   }
-  return db
+  return { ...DEFAULT_DATA }
+}
+
+/**
+ * Salva il database su file JSON.
+ */
+function saveDatabase(): void {
+  try {
+    const dir = join(app.getPath('userData'))
+    if (!existsSync(dir)) {
+      mkdirSync(dir, { recursive: true })
+    }
+    writeFileSync(dbPath, JSON.stringify(data, null, 2), 'utf-8')
+  } catch (error) {
+    console.error('[Database] Errore salvataggio:', error)
+  }
+}
+
+/**
+ * Inizializza il database.
+ */
+export function initDatabase(): void {
+  dbPath = join(app.getPath('userData'), 'localgravity.json')
+  data = loadDatabase()
+
+  // Inserisci settings di default se non esistono
+  if (!data.settings.engineConfig) {
+    data.settings.engineConfig = DEFAULT_SETTINGS
+    saveDatabase()
+  }
+
+  console.log('[Database] Inizializzato:', dbPath)
+}
+
+/**
+ * Ottiene le settings dal database.
+ */
+export function getSettings(): EngineConfig {
+  const settings = data.settings.engineConfig
+  if (settings) {
+    return settings as EngineConfig
+  }
+  return DEFAULT_SETTINGS
+}
+
+/**
+ * Salva le settings nel database.
+ */
+export function saveSettings(settings: EngineConfig): void {
+  data.settings.engineConfig = settings
+  data.settings['engineConfig_updatedAt'] = Date.now()
+  saveDatabase()
 }

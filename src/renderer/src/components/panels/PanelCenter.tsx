@@ -1,192 +1,274 @@
 import { useAppStore } from '../../store'
-import { useState, useRef, useEffect } from 'react'
+import { CodeEditor } from '../editor/CodeEditor'
+import { BrowserPanel } from './BrowserPanel'
+import { WritingPanel } from './WritingPanel'
+import { useState, useEffect, useCallback, useRef } from 'react'
+
+/**
+ * Pannello centrale: cambia contenuto in base alla modalità
+ */
+export function PanelCenter(): JSX.Element {
+  const { mode, openFiles, activeFilePath, closeFile, setActiveFile, updateFileContent, engineStatus } = useAppStore()
+  
+  // Renderizza il contenuto in base alla modalità
+  switch (mode) {
+    case 'browser':
+      return <BrowserPanel />
+    case 'writing':
+      return <WritingPanel />
+    case 'coding':
+    default:
+      return <CodingPanel />
+  }
+}
+
+/**
+ * Modalità Coding: Editor + Chat
+ */
+function CodingPanel(): JSX.Element {
+  const { openFiles, activeFilePath, closeFile, setActiveFile, updateFileContent, refreshFileTree, engineStatus } = useAppStore()
+  
+  const activeFile = openFiles.find(f => f.path === activeFilePath)
+  const hasOpenFiles = openFiles.length > 0
+
+  return (
+    <div className="flex flex-col h-full bg-lg-bg">
+      {/* Tab bar per file aperti */}
+      {hasOpenFiles && (
+        <div className="flex items-center bg-lg-surface border-b border-lg-border overflow-x-auto flex-shrink-0">
+          {openFiles.map((file) => (
+            <div
+              key={file.path}
+              className={`flex items-center gap-1.5 px-3 py-2 border-r border-lg-border cursor-pointer group min-w-0 ${
+                activeFilePath === file.path
+                  ? 'bg-lg-bg text-lg-text'
+                  : 'text-lg-text-dim hover:text-lg-text hover:bg-lg-surface2'
+              }`}
+              onClick={() => setActiveFile(file.path)}
+            >
+              <span className="text-xs truncate max-w-[120px]">{file.name}</span>
+              {file.isDirty && <span className="text-xs text-lg-warning">●</span>}
+              <button
+                onClick={(e) => {
+                  e.stopPropagation()
+                  closeFile(file.path)
+                }}
+                className="text-lg-text-dim hover:text-lg-text opacity-0 group-hover:opacity-100 ml-1"
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      
+      {/* Editor (se ci sono file aperti) */}
+      {hasOpenFiles && activeFile && (
+        <div className="h-[50%] min-h-[200px] border-b border-lg-border">
+          <CodeEditor
+            filePath={activeFile.path}
+            content={activeFile.content}
+            onChange={(content) => updateFileContent(activeFile.path, content)}
+          />
+        </div>
+      )}
+      
+      {/* Chat */}
+      <div className={`flex-1 min-h-[200px] ${hasOpenFiles ? '' : 'flex-1'}`}>
+        <ChatPanel />
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Chat Panel
+ */
+function ChatPanel(): JSX.Element {
+  const { refreshFileTree, engineStatus } = useAppStore()
+  const [messages, setMessages] = useState<Message[]>([])
+  const [input, setInput] = useState('')
+  const [isLoading, setIsLoading] = useState(false)
+  const [streamingContent, setStreamingContent] = useState('')
+  const [copiedId, setCopiedId] = useState<string | null>(null)
+  const messagesEndRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages, streamingContent])
+
+  useEffect(() => {
+    const unsubToken = window.localgravity.onChatToken((token) => setStreamingContent((p) => p + token))
+    const unsubComplete = window.localgravity.onChatComplete(() => {
+      setStreamingContent((prev) => {
+        if (prev) {
+          const commands = parseCommands(prev)
+          commands.forEach(cmd => {
+            if (cmd.type === 'create_file' && cmd.path && cmd.content) {
+              window.localgravity.writeFile(cmd.path, cmd.content).then(result => {
+                if (result.success) {
+                  refreshFileTree()
+                }
+              })
+            }
+          })
+          setMessages((msgs) => [...msgs, { id: crypto.randomUUID(), role: 'assistant', content: prev, timestamp: Date.now(), commands }])
+        }
+        return ''
+      })
+      setIsLoading(false)
+    })
+    const unsubError = window.localgravity.onChatError(() => { setStreamingContent(''); setIsLoading(false) })
+    return () => { unsubToken(); unsubComplete(); unsubError() }
+  }, [refreshFileTree])
+
+  const handleSend = useCallback(async (): Promise<void> => {
+    if (!input.trim() || isLoading || !engineStatus.running || !engineStatus.modelLoaded) return
+    const userMessage: Message = { id: crypto.randomUUID(), role: 'user', content: input.trim(), timestamp: Date.now() }
+    setMessages((p) => [...p, userMessage])
+    setInput('')
+    setIsLoading(true)
+    setStreamingContent('')
+    const apiMessages = [...messages.map((m) => ({ role: m.role, content: m.content })), { role: 'user' as const, content: userMessage.content }]
+    try { await window.localgravity.sendChat(apiMessages) } catch (e) { console.error(e); setIsLoading(false) }
+  }, [input, isLoading, engineStatus, messages])
+
+  const handleStop = useCallback((): void => {
+    setIsLoading(false)
+    if (streamingContent) {
+      setMessages((p) => [...p, { id: crypto.randomUUID(), role: 'assistant', content: streamingContent + ' [interrotto]', timestamp: Date.now() }])
+      setStreamingContent('')
+    }
+  }, [streamingContent])
+
+  const handleCopy = useCallback(async (content: string, id: string) => {
+    try { await navigator.clipboard.writeText(content); setCopiedId(id); setTimeout(() => setCopiedId(null), 2000) } catch {}
+  }, [])
+
+  const isEngineReady = engineStatus.running && engineStatus.modelLoaded
+
+  return (
+    <div className="flex flex-col h-full">
+      <div className="flex items-center justify-between px-4 py-2 border-b border-lg-border bg-lg-surface flex-shrink-0">
+        <span className="text-xs font-medium text-lg-text-dim">💬 Chat</span>
+        <span className="text-[10px] text-lg-text-dim">{engineStatus.modelName || 'Nessun modello'}</span>
+      </div>
+      
+      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
+        {messages.length === 0 && !streamingContent && !isEngineReady && (
+          <div className="flex flex-col items-center justify-center h-full text-center">
+            <div className="text-2xl mb-2">⚠️</div>
+            <p className="text-sm text-lg-text-dim">Engine non connesso. Avvia Ollama.</p>
+          </div>
+        )}
+        {messages.map((msg) => (
+          <div key={msg.id} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'} group`}>
+            <div className={`max-w-[85%] rounded-xl px-3 py-2 text-sm relative ${msg.role === 'user' ? 'bg-lg-accent text-white' : 'bg-lg-surface2 text-lg-text border border-lg-border'}`}>
+              <MessageContent content={msg.content} />
+              <button onClick={() => handleCopy(msg.content, msg.id)} className={`absolute -right-2 -top-2 w-6 h-6 rounded-full bg-lg-surface border text-xs opacity-0 group-hover:opacity-100 ${copiedId === msg.id ? 'text-lg-success' : 'text-lg-text-dim'}`}>{copiedId === msg.id ? '✓' : '📋'}</button>
+            </div>
+          </div>
+        ))}
+        {streamingContent && (
+          <div className="flex justify-start">
+            <div className="max-w-[85%] rounded-xl px-3 py-2 text-sm bg-lg-surface2 text-lg-text border border-lg-border">
+              <MessageContent content={streamingContent} />
+              <span className="inline-block w-1 h-4 bg-lg-accent ml-0.5 animate-pulse" />
+            </div>
+          </div>
+        )}
+        {isLoading && !streamingContent && (
+          <div className="flex justify-start"><div className="bg-lg-surface2 border rounded-xl px-3 py-2"><div className="flex gap-1"><span className="w-2 h-2 bg-lg-text-dim rounded-full animate-bounce" /><span className="w-2 h-2 bg-lg-text-dim rounded-full animate-bounce" style={{ animationDelay: '150ms' }} /><span className="w-2 h-2 bg-lg-text-dim rounded-full animate-bounce" style={{ animationDelay: '300ms' }} /></div></div></div>
+        )}
+        <div ref={messagesEndRef} />
+      </div>
+      
+      <div className="flex-shrink-0 border-t border-lg-border p-3">
+        <div className="flex items-end gap-2 bg-lg-surface rounded-xl border border-lg-border p-2">
+          <textarea 
+            value={input} 
+            onChange={(e) => setInput(e.target.value)} 
+            onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && (e.preventDefault(), handleSend())} 
+            placeholder={isEngineReady ? "Scrivi un messaggio..." : "Configura l'engine..."} 
+            disabled={!isEngineReady} 
+            className="flex-1 bg-transparent text-sm text-lg-text placeholder-lg-text-dim resize-none outline-none min-h-[36px] max-h-[120px] disabled:opacity-50" 
+            rows={1} 
+          />
+          {isLoading ? (
+            <button onClick={handleStop} className="px-3 py-1.5 bg-lg-error text-white text-xs rounded-lg">⏹</button>
+          ) : (
+            <button onClick={handleSend} disabled={!input.trim() || !isEngineReady} className="px-3 py-1.5 bg-lg-accent disabled:opacity-40 text-white text-xs rounded-lg">Invia</button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function MessageContent({ content }: { content: string }): JSX.Element {
+  const parts = content.split(/(```[\w]*\n[\s\S]*?```)/g)
+  return (
+    <div className="whitespace-pre-wrap">
+      {parts.map((part, i) => {
+        if (part.startsWith('```')) {
+          const lines = part.split('\n')
+          const code = lines.slice(1, -1).join('\n')
+          return <pre key={i} className="mt-1 mb-1 bg-lg-bg rounded p-2 overflow-x-auto text-xs font-mono"><code>{code}</code></pre>
+        }
+        return <span key={i}>{part}</span>
+      })}
+    </div>
+  )
+}
 
 interface Message {
   id: string
   role: 'user' | 'assistant'
   content: string
   timestamp: number
+  commands?: ParsedCommand[]
 }
 
-/**
- * Pannello centrale: chat agente + pannello artefatti.
- * M0: chat funzionante con UI, invio messaggi, placeholder per streaming.
- */
-export function PanelCenter(): JSX.Element {
-  const { centerPanelTab, setCenterPanelTab } = useAppStore()
-
-  return (
-    <div className="flex flex-col h-full bg-lg-bg">
-      {/* Tab header */}
-      <div className="flex items-center border-b border-lg-border flex-shrink-0">
-        <button
-          onClick={() => setCenterPanelTab('chat')}
-          className={`px-4 py-2 text-xs font-medium transition-colors ${
-            centerPanelTab === 'chat'
-              ? 'text-lg-text border-b-2 border-lg-accent'
-              : 'text-lg-text-dim hover:text-lg-text'
-          }`}
-        >
-          💬 Chat
-        </button>
-        <button
-          onClick={() => setCenterPanelTab('artifacts')}
-          className={`px-4 py-2 text-xs font-medium transition-colors ${
-            centerPanelTab === 'artifacts'
-              ? 'text-lg-text border-b-2 border-lg-accent'
-              : 'text-lg-text-dim hover:text-lg-text'
-          }`}
-        >
-          📋 Artefatti
-        </button>
-      </div>
-
-      {/* Contenuto tab */}
-      <div className="flex-1 overflow-hidden">
-        {centerPanelTab === 'chat' ? <ChatPanel /> : <ArtifactsPanel />}
-      </div>
-    </div>
-  )
+interface ParsedCommand {
+  type: string
+  path?: string
+  content?: string
 }
 
-/**
- * Pannello chat con input e lista messaggi.
- */
-function ChatPanel(): JSX.Element {
-  const [messages, setMessages] = useState<Message[]>([])
-  const [input, setInput] = useState('')
-  const [isLoading, setIsLoading] = useState(false)
-  const messagesEndRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages])
-
-  const handleSend = async (): Promise<void> => {
-    if (!input.trim() || isLoading) return
-
-    const userMessage: Message = {
-      id: crypto.randomUUID(),
-      role: 'user',
-      content: input.trim(),
-      timestamp: Date.now()
+function parseCommands(text: string): ParsedCommand[] {
+  const commands: ParsedCommand[] = []
+  const codeBlockPattern = /```(\w*)\n([\s\S]*?)```/g
+  
+  const codeBlocks: Array<{lang: string, code: string, index: number}> = []
+  let blockMatch
+  while ((blockMatch = codeBlockPattern.exec(text)) !== null) {
+    codeBlocks.push({
+      lang: blockMatch[1] || '',
+      code: blockMatch[2].trim(),
+      index: blockMatch.index
+    })
+  }
+  
+  codeBlocks.forEach((block) => {
+    const textBefore = text.substring(Math.max(0, block.index - 200), block.index)
+    let filePath = ''
+    
+    const fileBeforeMatch = textBefore.match(/(?:file\s+|ecco\s+(?:il\s+)?|crea\s+(?:il\s+)?|salva\s+(?:il\s+)?)?([a-zA-Z0-9_\-]+\.[a-zA-Z]{1,5})[`'""]?\s*[:：]?\s*$/i)
+    if (fileBeforeMatch) {
+      filePath = fileBeforeMatch[1]
     }
-
-    setMessages((prev) => [...prev, userMessage])
-    setInput('')
-    setIsLoading(true)
-
-    // M0: risposta placeholder. In M1 verrà collegato all'engine locale.
-    setTimeout(() => {
-      const assistantMessage: Message = {
-        id: crypto.randomUUID(),
-        role: 'assistant',
-        content:
-          'Ciao! Sono LocalGravity, il tuo assistente locale. L\'engine LLM verrà collegato nella Milestone 1. Per ora sono un placeholder funzionante.',
-        timestamp: Date.now()
+    
+    if (!filePath && block.lang) {
+      const langExtensions: Record<string, string> = {
+        'html': 'index.html', 'css': 'style.css', 'javascript': 'script.js', 'js': 'script.js',
+        'typescript': 'main.ts', 'ts': 'main.ts', 'tsx': 'App.tsx', 'python': 'main.py', 'py': 'main.py',
+        'json': 'data.json', 'markdown': 'README.md', 'md': 'README.md'
       }
-      setMessages((prev) => [...prev, assistantMessage])
-      setIsLoading(false)
-    }, 800)
-  }
-
-  const handleKeyDown = (e: React.KeyboardEvent): void => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault()
-      handleSend()
+      filePath = langExtensions[block.lang.toLowerCase()] || ''
     }
-  }
-
-  return (
-    <div className="flex flex-col h-full">
-      {/* Lista messaggi */}
-      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
-        {messages.length === 0 && (
-          <div className="flex flex-col items-center justify-center h-full text-center animate-fade-in">
-            <div className="text-3xl mb-3">🤖</div>
-            <p className="text-sm text-lg-text-dim">
-              Scrivi un messaggio per iniziare la conversazione.
-            </p>
-            <p className="text-xs text-lg-text-dim mt-1">
-              L'agente locale risponderà usando il modello configurato.
-            </p>
-          </div>
-        )}
-
-        {messages.map((msg) => (
-          <div
-            key={msg.id}
-            className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'} animate-fade-in`}
-          >
-            <div
-              className={`max-w-[85%] rounded-xl px-3 py-2 text-sm leading-relaxed ${
-                msg.role === 'user'
-                  ? 'bg-lg-accent text-white'
-                  : 'bg-lg-surface2 text-lg-text border border-lg-border'
-              }`}
-            >
-              {msg.content}
-            </div>
-          </div>
-        ))}
-
-        {isLoading && (
-          <div className="flex justify-start animate-fade-in">
-            <div className="bg-lg-surface2 border border-lg-border rounded-xl px-3 py-2">
-              <div className="flex gap-1">
-                <span className="w-2 h-2 bg-lg-text-dim rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
-                <span className="w-2 h-2 bg-lg-text-dim rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
-                <span className="w-2 h-2 bg-lg-text-dim rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
-              </div>
-            </div>
-          </div>
-        )}
-
-        <div ref={messagesEndRef} />
-      </div>
-
-      {/* Input area */}
-      <div className="flex-shrink-0 border-t border-lg-border p-3">
-        <div className="flex items-end gap-2 bg-lg-surface rounded-xl border border-lg-border p-2">
-          <textarea
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="Scrivi un messaggio... (Invio per inviare, Shift+Invio per nuova riga)"
-            className="flex-1 bg-transparent text-sm text-lg-text placeholder-lg-text-dim resize-none outline-none min-h-[36px] max-h-[120px]"
-            rows={1}
-          />
-          <button
-            onClick={handleSend}
-            disabled={!input.trim() || isLoading}
-            className="flex-shrink-0 px-3 py-1.5 bg-lg-accent hover:bg-lg-accent-hover disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-medium rounded-lg transition-colors"
-          >
-            Invia
-          </button>
-        </div>
-        <div className="flex items-center gap-2 mt-1.5 px-1">
-          <span className="text-[10px] text-lg-text-dim">
-            📎 Allegati (M2) • 🖥️ Screenshot (M2)
-          </span>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-/**
- * Pannello artefatti: mostra piano, task list, riepilogo lavoro.
- * M0: placeholder.
- */
-function ArtifactsPanel(): JSX.Element {
-  return (
-    <div className="flex flex-col items-center justify-center h-full text-center px-4 animate-fade-in">
-      <div className="text-3xl mb-3">📋</div>
-      <p className="text-sm text-lg-text-dim mb-1">Pannello Artefatti</p>
-      <p className="text-xs text-lg-text-dim leading-relaxed">
-        Qui l'agente mostrerà il piano di lavoro, la lista task e il riepilogo
-        delle attività in corso. Disponibile dalla Milestone 3.
-      </p>
-    </div>
-  )
+    
+    if (filePath && !commands.find(c => c.path === filePath)) {
+      commands.push({ type: 'create_file', path: filePath, content: block.code })
+    }
+  })
+  
+  return commands
 }

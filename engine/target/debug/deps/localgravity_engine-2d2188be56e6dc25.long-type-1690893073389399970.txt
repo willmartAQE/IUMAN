@@ -1,0 +1,4 @@
+async_stream::async_stream::_::__Origin<'_, Result<std::string::String, anyhow::Error>, {async block@/Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/async-stream-0.3.6/src/lib.rs:229:9: 229:63}>
+async_stream::__private::AsyncStream<Result<std::string::String, anyhow::Error>, {async block@/Users/lucaperini/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/async-stream-0.3.6/src/lib.rs:229:9: 229:63}>
+impl Stream<Item = Result<std::string::String, anyhow::Error>>
+futures::stream::Next<'_, impl Stream<Item = Result<std::string::String, anyhow::Error>>>

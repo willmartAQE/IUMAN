@@ -1,0 +1,60 @@
+[package]
+name = "localgravity_engine"
+version = "0.1.0"
+edition = "2021"
+description = "High-performance local LLM inference engine for LocalGravity"
+license = "MIT"
+
+[dependencies]
+# Candle - Hugging Face's ML framework
+candle-core = "0.8"
+candle-transformers = "0.8"
+candle-nn = "0.8"
+
+# GGUF loading via candle's built-in support
+# We'll use candle-transformers which has GGUF support
+
+# HTTP server
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["cors"] }
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Async streaming
+futures = "0.3"
+async-stream = "0.3"
+
+# Utilities
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+hf-hub = "0.3"
+tokenizers = "0.21"
+
+# CLI
+clap = { version = "4", features = ["derive"] }
+
+# Memory mapping for large files
+memmap2 = "0.9"
+bytemuck = "1"
+
+[features]
+default = ["metal"]
+metal = ["candle-core/metal"]
+vulkan = []
+cuda = ["candle-core/cuda"]
+mkl = ["candle-core/mkl"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+
+[[bin]]
+name = "localgravity-engine"
+path = "src/main.rs"

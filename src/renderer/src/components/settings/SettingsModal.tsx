@@ -43,13 +43,18 @@ export function SettingsModal(): JSX.Element | null {
   const loadModels = async (): Promise<void> => {
     setLoadingModels(true)
     try {
-      const response = await fetch('http://127.0.0.1:11434/api/tags')
+      const portNum = parseInt(port) || 11434
+      const response = await fetch(`http://127.0.0.1:${portNum}/api/tags`)
       if (response.ok) {
         const data = await response.json() as { models: ModelInfo[] }
         setAvailableModels(data.models || [])
+      } else {
+        console.error('Response not ok:', response.status)
+        setAvailableModels([])
       }
     } catch (error) {
       console.error('Error loading models:', error)
+      setAvailableModels([])
     }
     setLoadingModels(false)
   }

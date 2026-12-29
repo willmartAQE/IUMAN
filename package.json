@@ -21,7 +21,6 @@
     "mammoth": "^1.8.0",
     "marked": "^15.0.0",
     "monaco-editor": "^0.52.0",
-    "node-pty": "^1.1.0",
     "openai": "^4.73.0",
     "papaparse": "^5.4.1",
     "pdf-parse": "^1.1.1",

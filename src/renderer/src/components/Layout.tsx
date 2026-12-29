@@ -2,10 +2,8 @@ import { TitleBar } from './TitleBar'
 import { PanelLeft } from './panels/PanelLeft'
 import { PanelCenter } from './panels/PanelCenter'
 import { PanelRight } from './panels/PanelRight'
-import { ModelsModal } from './modals/ModelsModal'
 import { useResizable } from '../hooks/useResizable'
 import { useEngineStatus } from '../hooks/useEngineStatus'
-import { useState } from 'react'
 
 /**
  * Layout principale a 3 pannelli ridimensionabili.
@@ -13,9 +11,6 @@ import { useState } from 'react'
 export function Layout(): JSX.Element {
   // Sincronizza stato engine
   useEngineStatus()
-  
-  // Modale modelli
-  const [modelsModalOpen, setModelsModalOpen] = useState(false)
 
   const leftPanel = useResizable({
     initialWidth: 280,
@@ -32,7 +27,7 @@ export function Layout(): JSX.Element {
   return (
     <div className="flex flex-col h-screen w-screen bg-lg-bg overflow-hidden">
       {/* Barra titolo personalizzata */}
-      <TitleBar onOpenModels={() => setModelsModalOpen(true)} />
+      <TitleBar />
 
       {/* Area contenuti: 3 pannelli */}
       <div className="flex flex-1 overflow-hidden">
@@ -71,9 +66,6 @@ export function Layout(): JSX.Element {
           <PanelRight />
         </div>
       </div>
-      
-      {/* Modale Modelli */}
-      <ModelsModal isOpen={modelsModalOpen} onClose={() => setModelsModalOpen(false)} />
     </div>
   )
 }

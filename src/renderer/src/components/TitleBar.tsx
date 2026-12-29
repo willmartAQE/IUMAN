@@ -1,14 +1,10 @@
 import { useAppStore, EngineStatus } from '../store'
 
-interface TitleBarProps {
-  onOpenModels?: () => void
-}
-
 /**
  * Barra titolo personalizzata per macOS (hiddenInset).
  * Include: spazio per traffic light, switcher modalità, stato engine.
  */
-export function TitleBar({ onOpenModels }: TitleBarProps): JSX.Element {
+export function TitleBar(): JSX.Element {
   const { mode, setMode, engineStatus, setSettingsModalOpen } = useAppStore()
 
   const modes: { key: typeof mode; label: string; icon: string }[] = [
@@ -64,17 +60,6 @@ export function TitleBar({ onOpenModels }: TitleBarProps): JSX.Element {
             </span>
           )}
         </div>
-
-        {/* Pulsante Modelli */}
-        {onOpenModels && (
-          <button
-            onClick={onOpenModels}
-            className="text-lg-text-dim hover:text-lg-text transition-colors"
-            title="Gestione Modelli"
-          >
-            📦
-          </button>
-        )}
 
         {/* Pulsante Settings */}
         <button

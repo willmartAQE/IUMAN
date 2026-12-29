@@ -13,7 +13,10 @@ const SettingsSchema = z.object({
   port: z.number().int().min(1).max(65535),
   modelName: z.string(),
   contextLength: z.number().int().min(2048).max(128000),
-  maxTokens: z.number().int().min(256).max(32768)
+  maxTokens: z.number().int().min(256).max(32768),
+  temperature: z.number().min(0).max(2).optional(),
+  topP: z.number().min(0).max(1).optional(),
+  systemPrompt: z.string().optional()
 })
 
 const BackendConfigSchema = z.object({
@@ -207,5 +210,47 @@ export function registerIpcHandlers(): void {
   // Lista terminali attivi
   ipcMain.handle('terminal:list', async () => {
     return { terminals: terminalManager.list() }
+  })
+
+  // === Conversations ===
+
+  // Ottieni tutte le conversazioni
+  ipcMain.handle('conversations:list', async () => {
+    const { getConversations } = require('../database')
+    return { conversations: getConversations() }
+  })
+
+  // Crea nuova conversazione
+  ipcMain.handle('conversations:create', async (_e, id: string, title?: string) => {
+    const { createConversation } = require('../database')
+    const conversation = createConversation(id, title)
+    return { success: true, conversation }
+  })
+
+  // Aggiorna titolo conversazione
+  ipcMain.handle('conversations:updateTitle', async (_e, id: string, title: string) => {
+    const { updateConversationTitle } = require('../database')
+    updateConversationTitle(id, title)
+    return { success: true }
+  })
+
+  // Elimina conversazione
+  ipcMain.handle('conversations:delete', async (_e, id: string) => {
+    const { deleteConversation } = require('../database')
+    deleteConversation(id)
+    return { success: true }
+  })
+
+  // Ottieni messaggi di una conversazione
+  ipcMain.handle('conversations:getMessages', async (_e, id: string) => {
+    const { getMessages } = require('../database')
+    return { messages: getMessages(id) }
+  })
+
+  // Aggiungi messaggio a conversazione
+  ipcMain.handle('conversations:addMessage', async (_e, conversationId: string, message: unknown) => {
+    const { addMessage } = require('../database')
+    addMessage(conversationId, message as any)
+    return { success: true }
   })
 }

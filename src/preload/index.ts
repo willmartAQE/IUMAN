@@ -42,9 +42,25 @@ export interface LocalGravityAPI {
   listTerminals: () => Promise<{ terminals: string[] }>
   onTerminalData: (callback: (id: string, data: string) => void) => () => void
   onTerminalExit: (callback: (id: string, code: number) => void) => () => void
+  // Conversations
+  listConversations: () => Promise<{ conversations: ConversationData[] }>
+  createConversation: (id: string, title?: string) => Promise<{ success: boolean; conversation?: ConversationData }>
+  updateConversationTitle: (id: string, title: string) => Promise<{ success: boolean }>
+  deleteConversation: (id: string) => Promise<{ success: boolean }>
+  getConversationMessages: (id: string) => Promise<{ messages: MessageData[] }>
+  addConversationMessage: (conversationId: string, message: MessageData) => Promise<{ success: boolean }>
 }
 
-export interface Settings { baseUrl: string; port: number; modelName: string; contextLength: number; maxTokens: number }
+export interface Settings { 
+  baseUrl: string
+  port: number
+  modelName: string
+  contextLength: number
+  maxTokens: number
+  temperature?: number
+  topP?: number
+  systemPrompt?: string
+}
 export interface AppInfo { name: string; version: string; platform: string; arch: string }
 export interface EngineStatus { running: boolean; endpoint: string | null; modelName: string | null; modelLoaded: boolean; error: string | null; lastCheck: number | null }
 export interface FileInfo { name: string; path: string; type: 'file' | 'directory'; size?: number; modified?: number }
@@ -62,6 +78,8 @@ export interface BackendConfig {
 }
 export interface ModelSource { type: string; name: string; path?: string; url?: string; size?: number; downloaded?: boolean }
 export interface DownloadProgress { modelId: string; progress: number; downloadedBytes: number; totalBytes: number; status: string; error?: string }
+export interface ConversationData { id: string; title: string; createdAt: number; updatedAt: number }
+export interface MessageData { id: string; conversationId: string; role: 'user' | 'assistant' | 'system'; content: string; timestamp: number }
 
 // Expose API
 contextBridge.exposeInMainWorld('localgravity', {
@@ -135,5 +153,12 @@ contextBridge.exposeInMainWorld('localgravity', {
     const h = (_e: unknown, id: string, code: number) => cb(id, code)
     ipcRenderer.on('terminal:exit', h)
     return () => ipcRenderer.removeListener('terminal:exit', h)
-  }
+  },
+  // Conversations
+  listConversations: () => ipcRenderer.invoke('conversations:list'),
+  createConversation: (id: string, title?: string) => ipcRenderer.invoke('conversations:create', id, title),
+  updateConversationTitle: (id: string, title: string) => ipcRenderer.invoke('conversations:updateTitle', id, title),
+  deleteConversation: (id: string) => ipcRenderer.invoke('conversations:delete', id),
+  getConversationMessages: (id: string) => ipcRenderer.invoke('conversations:getMessages', id),
+  addConversationMessage: (conversationId: string, message: MessageData) => ipcRenderer.invoke('conversations:addMessage', conversationId, message)
 } satisfies LocalGravityAPI)

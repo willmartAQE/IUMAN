@@ -228,8 +228,8 @@ class EngineManager {
     onError: (error: string) => void,
     controller: AbortController
   ): Promise<AbortController> {
-    // System prompt per rispondere in italiano
-    const systemPrompt = `Sei un assistente AI utile e amichevole. Rispondi SEMPRE in italiano. Segui queste regole:
+    // System prompt configurabile o default italiano
+    const systemPrompt = this.config!.systemPrompt || `Sei un assistente AI utile e amichevole. Rispondi SEMPRE in italiano. Segui queste regole:
 - Rispondi esclusivamente in italiano
 - Sii conciso ma esauriente
 - Usa un tono professionale ma amichevole
@@ -256,7 +256,9 @@ ORA RISPONDI IN ITALIANO.`
         keep_alive: '10m',
         options: {
           num_ctx: this.config!.contextLength,
-          num_predict: this.config!.maxTokens
+          num_predict: this.config!.maxTokens,
+          temperature: this.config!.temperature ?? 0.7,
+          top_p: this.config!.topP ?? 0.9
         }
       }),
       signal: controller.signal

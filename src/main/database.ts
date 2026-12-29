@@ -39,7 +39,10 @@ const DEFAULT_SETTINGS: EngineConfig = {
   port: 8080,
   modelName: 'default',
   contextLength: 16384,
-  maxTokens: 4096
+  maxTokens: 4096,
+  temperature: 0.7,
+  topP: 0.9,
+  systemPrompt: ''
 }
 
 // Database vuoto di default
@@ -113,5 +116,117 @@ export function getSettings(): EngineConfig {
 export function saveSettings(settings: EngineConfig): void {
   data.settings.engineConfig = settings
   data.settings['engineConfig_updatedAt'] = Date.now()
+  saveDatabase()
+}
+
+// === Conversazioni ===
+
+export interface ConversationData {
+  id: string
+  title: string
+  createdAt: number
+  updatedAt: number
+}
+
+export interface MessageData {
+  id: string
+  conversationId: string
+  role: 'user' | 'assistant' | 'system'
+  content: string
+  timestamp: number
+}
+
+/**
+ * Ottiene tutte le conversazioni.
+ */
+export function getConversations(): ConversationData[] {
+  return data.chatSessions.map(session => ({
+    id: session.id,
+    title: session.title || 'Nuova chat',
+    createdAt: session.createdAt,
+    updatedAt: session.updatedAt
+  }))
+}
+
+/**
+ * Crea una nuova conversazione.
+ */
+export function createConversation(id: string, title: string = 'Nuova chat'): ConversationData {
+  const now = Date.now()
+  const conversation: ConversationData = {
+    id,
+    title,
+    createdAt: now,
+    updatedAt: now
+  }
+  
+  data.chatSessions.push({
+    id: conversation.id,
+    projectId: '', // Non usiamo projectId per ora
+    title: conversation.title,
+    createdAt: conversation.createdAt,
+    updatedAt: conversation.updatedAt
+  })
+  
+  saveDatabase()
+  return conversation
+}
+
+/**
+ * Aggiorna il titolo di una conversazione.
+ */
+export function updateConversationTitle(id: string, title: string): void {
+  const session = data.chatSessions.find(s => s.id === id)
+  if (session) {
+    session.title = title
+    session.updatedAt = Date.now()
+    saveDatabase()
+  }
+}
+
+/**
+ * Elimina una conversazione e i suoi messaggi.
+ */
+export function deleteConversation(id: string): void {
+  data.chatSessions = data.chatSessions.filter(s => s.id !== id)
+  data.messages = data.messages.filter(m => m.sessionId !== id)
+  saveDatabase()
+}
+
+/**
+ * Ottiene i messaggi di una conversazione.
+ */
+export function getMessages(conversationId: string): MessageData[] {
+  return data.messages
+    .filter(m => m.sessionId === conversationId)
+    .sort((a, b) => a.createdAt - b.createdAt)
+    .map(m => ({
+      id: m.id,
+      conversationId: m.sessionId,
+      role: m.role as 'user' | 'assistant' | 'system',
+      content: m.content,
+      timestamp: m.createdAt
+    }))
+}
+
+/**
+ * Aggiunge un messaggio a una conversazione.
+ */
+export function addMessage(conversationId: string, message: MessageData): void {
+  data.messages.push({
+    id: message.id,
+    sessionId: conversationId,
+    role: message.role,
+    content: message.content,
+    metadata: null,
+    createdAt: message.timestamp
+  })
+  
+  // Aggiorna updatedAt della conversazione
+  const session = data.chatSessions.find(s => s.id === conversationId)
+  if (session) {
+    session.updatedAt = Date.now()
+  }
+  
   saveDatabase()
 }

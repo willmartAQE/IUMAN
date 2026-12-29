@@ -9,6 +9,9 @@ export interface EngineConfig {
   modelName: string    // es. "llama-3.2-3b-instruct"
   contextLength: number
   maxTokens: number
+  temperature?: number  // 0.0 - 2.0, default 0.7
+  topP?: number        // 0.0 - 1.0, default 0.9
+  systemPrompt?: string // Custom system prompt
 }
 
 export interface EngineStatus {

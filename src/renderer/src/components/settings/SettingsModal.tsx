@@ -34,16 +34,16 @@ export function SettingsModal(): JSX.Element | null {
         setTemperature(settings.temperature?.toString() || '0.7')
         setTopP(settings.topP?.toString() || '0.9')
         setSystemPrompt(settings.systemPrompt || '')
+        // Carica modelli dopo aver ricevuto le impostazioni
+        loadModelsWithPort(settings.port)
       })
-      loadModels()
     }
   }, [settingsModalOpen])
 
   // Carica modelli disponibili da Ollama
-  const loadModels = async (): Promise<void> => {
+  const loadModelsWithPort = async (portNum: number): Promise<void> => {
     setLoadingModels(true)
     try {
-      const portNum = parseInt(port) || 11434
       const response = await fetch(`http://127.0.0.1:${portNum}/api/tags`)
       if (response.ok) {
         const data = await response.json() as { models: ModelInfo[] }
@@ -57,6 +57,11 @@ export function SettingsModal(): JSX.Element | null {
       setAvailableModels([])
     }
     setLoadingModels(false)
+  }
+
+  const loadModels = (): void => {
+    const portNum = parseInt(port) || 11434
+    loadModelsWithPort(portNum)
   }
 
   if (!settingsModalOpen) return null

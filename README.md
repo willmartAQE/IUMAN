@@ -1,4 +1,10 @@
-# IUMAN
+<p align="center">
+  <img src="build/icon.png" alt="IUMAN logo" width="180" height="180">
+</p>
+
+<h1 align="center">IUMAN</h1>
+
+<p align="center"><strong>Local intelligence. Human control.</strong></p>
 
 IUMAN is a local-first agentic IDE for Apple Silicon. It combines Monaco, workspace-aware AI tools, a persistent terminal, browser and writing modes, automatic model routing, and local inference without mandatory cloud accounts or API keys.
 
@@ -16,6 +22,15 @@ IUMAN is a local-first agentic IDE for Apple Silicon. It combines Monaco, worksp
 - Live model name, generation status, tokens per second, and total task time
 - Automatic model routing with adaptive performance statistics
 - Optimized Qwen4-35B-A3B support for 16 GB M2 Pro systems through llama.cpp lazy loading
+
+## Download
+
+Download the latest Apple Silicon build from [GitHub Releases](https://github.com/willmartAQE/IUMAN/releases/latest):
+
+- **DMG** — standard macOS installer
+- **ZIP** — portable `.app` archive
+
+The current build is unsigned. On first launch, macOS may require **Control-click → Open**.
 
 ## Requirements
 

@@ -1,5 +1,7 @@
 import { useAppStore, EngineStatus } from '../store'
 
+const appLogoUrl = new URL('../../../../build/icon.png', import.meta.url).href
+
 /**
  * Barra titolo personalizzata per macOS (hiddenInset).
  * Include: spazio per traffic light, switcher modalità, stato engine.
@@ -15,8 +17,16 @@ export function TitleBar(): JSX.Element {
 
   return (
     <div className="titlebar-drag flex items-center h-11 bg-lg-surface border-b border-lg-border px-4 select-none flex-shrink-0">
-      {/* Spazio per traffic light macOS (sinistra) */}
-      <div className="flex-1 min-w-0" />
+      {/* Brand area, leaving room for the macOS traffic lights. */}
+      <div className="flex-1 min-w-0 pl-16 flex items-center gap-2">
+        <img
+          src={appLogoUrl}
+          alt="IUMAN"
+          draggable={false}
+          className="w-7 h-7 rounded-md object-cover shadow-sm"
+        />
+        <span className="text-xs font-semibold tracking-[0.18em] text-lg-text">IUMAN</span>
+      </div>
 
       {/* Switcher modalità (centro) */}
       <div className="titlebar-no-drag flex items-center gap-1 bg-lg-bg rounded-lg p-1 flex-shrink-0">

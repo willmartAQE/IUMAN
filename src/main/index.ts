@@ -1,4 +1,4 @@
-import { app, BrowserWindow, shell } from 'electron'
+import { app, BrowserWindow, shell, nativeImage } from 'electron'
 import { join, dirname } from 'path'
 import { homedir } from 'os'
 import { existsSync, renameSync, symlinkSync, mkdirSync } from 'fs'
@@ -43,7 +43,50 @@ app.disableHardwareAcceleration()
 // In ES modules __dirname non esiste, lo ricaviamo da import.meta.url
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
-// Cattura errori non gestiti
+function getAppIconPath(): string {
+  return is.dev
+    ? join(__dirname, '../../build/icon.png')
+    : join(process.resourcesPath, 'icon.png')
+}
+
+function createSplashWindow(): { window: BrowserWindow; createdAt: number } {
+  const icon = nativeImage.createFromPath(getAppIconPath()).resize({ width: 184, height: 184 })
+  const iconDataUrl = icon.toDataURL()
+  const splash = new BrowserWindow({
+    width: 430,
+    height: 430,
+    frame: false,
+    transparent: false,
+    resizable: false,
+    movable: true,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    show: false,
+    backgroundColor: '#0f0f11',
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  })
+
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0}body{display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 35%,#25252b 0%,#151518 48%,#0f0f11 100%);color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-app-region:drag}.card{text-align:center}.logo{width:184px;height:184px;border-radius:38px;filter:drop-shadow(0 18px 38px rgba(0,0,0,.45));animation:rise .55s ease-out}.name{margin-top:22px;font-size:30px;font-weight:700;letter-spacing:8px}.tagline{margin-top:8px;color:#a9a9b2;font-size:12px;letter-spacing:1.5px}.loader{width:210px;height:3px;margin:28px auto 0;background:#2e2e35;border-radius:99px;overflow:hidden}.loader::after{content:"";display:block;width:42%;height:100%;background:linear-gradient(90deg,#8b5cf6,#d4af37);border-radius:99px;animation:load 1.05s ease-in-out infinite}@keyframes rise{from{opacity:0;transform:translateY(12px) scale(.96)}to{opacity:1;transform:none}}@keyframes load{0%{transform:translateX(-110%)}100%{transform:translateX(340%)}}</style>
+</head>
+<body><div class="card"><img class="logo" src="${iconDataUrl}" alt="IUMAN"><div class="name">IUMAN</div><div class="tagline">LOCAL INTELLIGENCE · HUMAN CONTROL</div><div class="loader"></div></div></body>
+</html>`
+
+  splash.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
+  splash.once('ready-to-show', () => splash.show())
+  return { window: splash, createdAt: Date.now() }
+}
+
+// Catch unhandled errors
 process.on('uncaughtException', (error) => {
   console.error('Uncaught Exception:', error)
 })
@@ -52,17 +95,18 @@ process.on('unhandledRejection', (reason) => {
   console.error('Unhandled Rejection:', reason)
 })
 
-function createWindow(): void {
+function createWindow(splash?: { window: BrowserWindow; createdAt: number }): BrowserWindow {
   const mainWindow = new BrowserWindow({
     width: 1440,
     height: 900,
     minWidth: 1024,
     minHeight: 700,
     show: false,
+    title: 'IUMAN',
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 16, y: 16 },
     backgroundColor: '#0f0f11',
-    icon: join(__dirname, '../../build/icon.png'),
+    icon: getAppIconPath(),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -75,7 +119,12 @@ function createWindow(): void {
   })
 
   mainWindow.on('ready-to-show', () => {
-    mainWindow.show()
+    const minimumSplashTime = 2200
+    const elapsed = splash ? Date.now() - splash.createdAt : minimumSplashTime
+    setTimeout(() => {
+      if (splash && !splash.window.isDestroyed()) splash.window.close()
+      if (!mainWindow.isDestroyed()) mainWindow.show()
+    }, Math.max(0, minimumSplashTime - elapsed))
   })
 
   // Apertura link esterni nel browser di sistema
@@ -90,6 +139,8 @@ function createWindow(): void {
   } else {
     mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
   }
+
+  return mainWindow
 }
 
 app.whenReady().then(() => {
@@ -113,7 +164,8 @@ app.whenReady().then(() => {
   // Registra handler IPC
   registerIpcHandlers()
 
-  createWindow()
+  const splash = createSplashWindow()
+  createWindow(splash)
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

@@ -12,6 +12,7 @@ IUMAN is a local-first agentic IDE for Apple Silicon. It combines Monaco, worksp
 - Coding, Browser, and Writing modes
 - Background Writing generation with TXT, Markdown, and Word-compatible DOC export
 - Session restoration for workspace, open files, unsaved edits, browser URL, drafts, and panel sizes
+- Branded IUMAN application icon, startup splash, and title-bar identity sourced from `build/icon.png`
 - Live model name, generation status, tokens per second, and total task time
 - Automatic model routing with adaptive performance statistics
 - Optimized Qwen4-35B-A3B support for 16 GB M2 Pro systems through llama.cpp lazy loading

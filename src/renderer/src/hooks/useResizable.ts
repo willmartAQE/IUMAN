@@ -4,6 +4,7 @@ interface UseResizableProps {
   initialWidth: number
   minWidth: number
   maxWidth: number
+  storageKey?: string
 }
 
 interface UseResizableReturn {
@@ -18,9 +19,14 @@ interface UseResizableReturn {
 export function useResizable({
   initialWidth,
   minWidth,
-  maxWidth
+  maxWidth,
+  storageKey
 }: UseResizableProps): UseResizableReturn {
-  const [width, setWidth] = useState(initialWidth)
+  const [width, setWidth] = useState(() => {
+    if (!storageKey) return initialWidth
+    const saved = Number(localStorage.getItem(storageKey))
+    return Number.isFinite(saved) && saved >= minWidth && saved <= maxWidth ? saved : initialWidth
+  })
   const [isResizing, setIsResizing] = useState(false)
   const handleRef = useRef<HTMLDivElement>(null)
   const startXRef = useRef(0)
@@ -64,6 +70,10 @@ export function useResizable({
       document.removeEventListener('mouseup', onMouseUp)
     }
   }, [onMouseDown, onMouseMove, onMouseUp])
+
+  useEffect(() => {
+    if (storageKey) localStorage.setItem(storageKey, String(width))
+  }, [storageKey, width])
 
   return { width, handleRef, isResizing }
 }

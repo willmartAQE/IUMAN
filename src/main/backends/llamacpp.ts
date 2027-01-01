@@ -7,7 +7,8 @@ import { spawn, ChildProcess } from 'child_process'
 import { existsSync } from 'fs'
 import { join, dirname } from 'path'
 import { app } from 'electron'
-import type { BackendConfig, ChatMessage } from './types'
+import type { BackendConfig } from './types'
+import type { ChatMessage } from '../engine/types'
 
 interface LlamaCppOptions {
   modelPath: string
@@ -33,7 +34,7 @@ export class LlamaCppBackend {
       '/opt/homebrew/bin/llama-server',
       join(app.getAppPath(), 'bin', 'llama-server'),
       // Sviluppo - cerca nella cartella home
-      join(process.env.HOME || '', '.localgravity', 'bin', 'llama-server'),
+      join(process.env.HOME || '', '.iuman', 'bin', 'llama-server'),
     ]
 
     for (const path of possiblePaths) {
@@ -57,28 +58,50 @@ export class LlamaCppBackend {
    */
   async start(config: BackendConfig): Promise<boolean> {
     if (!config.modelPath || !existsSync(config.modelPath)) {
-      throw new Error('Percorso modello non valido')
+      throw new Error('Invalid model path')
     }
 
     const binary = this.findLlamaCppBinary()
     if (!binary) {
-      throw new Error('llama.cpp non trovato. Installalo con: brew install llama.cpp')
+      throw new Error('llama.cpp not found. Install it with: brew install llama.cpp')
     }
 
     this.config = config
 
-    const args = [
-      '-m', config.modelPath,
-      '--ctx-size', String(config.contextLength || 4096),
-      '--n-gpu-layers', String(config.gpuLayers || 1),
-      '--threads', String(config.threads || 4),
-      '--host', '127.0.0.1',
-      '--port', String(config.port || 8080),
-      '--cont-batching',
-      '--metrics'
-    ]
+    const isQwen4 = config.modelPath.includes('Qwen4-35B-A3B')
+    const args = isQwen4
+      ? [
+          '-m', config.modelPath,
+          '--load-mode', 'mmap',
+          '--lazy-mode', 'on',
+          '-ot', 'per_layer_token_embd=CPU',
+          '-ngl', String(config.gpuLayers ?? 35),
+          '-c', String(config.contextLength || 8192),
+          '-np', '1',
+          '-fa', 'on',
+          '-ctk', 'q8_0',
+          '-ctv', 'q8_0',
+          '--spec-type', 'draft-mtp',
+          '--spec-draft-n-max', '2',
+          '--alias', config.modelName || 'qwen4-35b-a3b',
+          '--host', '127.0.0.1',
+          '--port', String(config.port || 8080)
+        ]
+      : [
+          '-m', config.modelPath,
+          '--ctx-size', String(config.contextLength || 4096),
+          '--n-gpu-layers', String(config.gpuLayers ?? 1),
+          '--threads', String(config.threads || 4),
+          '--host', '127.0.0.1',
+          '--port', String(config.port || 8080),
+          '--cont-batching',
+          '--metrics'
+        ]
 
     try {
+      if (this.process) this.stop()
+
+      console.log('[llama.cpp] Starting:', binary, args.join(' '))
       this.process = spawn(binary, args, {
         stdio: ['ignore', 'pipe', 'pipe']
       })
@@ -101,8 +124,14 @@ export class LlamaCppBackend {
         this.isRunning = false
       })
 
-      // Attendi che il server sia pronto
-      await this.waitForServer(config.port || 8080)
+      // Attendi che il processo avviato sia vivo e, per Qwen4, che
+      // /v1/models esponga esattamente l'alias atteso. In questo modo un
+      // servizio estraneo già presente sulla stessa porta non viene
+      // scambiato per il backend appena avviato.
+      await this.waitForServer(
+        config.port || 8080,
+        isQwen4 ? (config.modelName || 'qwen4-35b-a3b') : undefined
+      )
       this.isRunning = true
       return true
 
@@ -116,21 +145,37 @@ export class LlamaCppBackend {
   /**
    * Attende che il server sia pronto
    */
-  private async waitForServer(port: number, timeout = 30000): Promise<void> {
+  private async waitForServer(
+    port: number,
+    expectedModel?: string,
+    timeout = 120000
+  ): Promise<void> {
     const startTime = Date.now()
-    
+
     while (Date.now() - startTime < timeout) {
+      if (!this.process || this.process.exitCode !== null) {
+        throw new Error(`llama-server terminato prima di diventare pronto (exit ${this.process?.exitCode ?? 'unknown'})`)
+      }
+
       try {
-        const response = await fetch(`http://127.0.0.1:${port}/health`)
-        if (response.ok) {
-          return
+        if (expectedModel) {
+          const response = await fetch(`http://127.0.0.1:${port}/v1/models`, {
+            headers: { 'Authorization': 'Bearer local' }
+          })
+          if (response.ok) {
+            const data = await response.json() as { data?: Array<{ id: string }> }
+            if ((data.data || []).some(model => model.id === expectedModel)) return
+          }
+        } else {
+          const response = await fetch(`http://127.0.0.1:${port}/health`)
+          if (response.ok) return
         }
       } catch {
         // Server non pronto
       }
       await new Promise(resolve => setTimeout(resolve, 500))
     }
-    
+
     throw new Error('Timeout attesa server llama.cpp')
   }
 
@@ -163,7 +208,7 @@ export class LlamaCppBackend {
     controller: AbortController
   ): Promise<void> {
     if (!this.config) {
-      onError('Server non configurato')
+      onError('Server is not configured')
       return
     }
 
@@ -198,7 +243,7 @@ export class LlamaCppBackend {
 
       const reader = response.body?.getReader()
       if (!reader) {
-        throw new Error('Impossibile leggere lo stream')
+        throw new Error('Unable to read stream')
       }
 
       const decoder = new TextDecoder()

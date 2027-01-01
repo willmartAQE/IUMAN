@@ -1,125 +1,139 @@
-# LocalGravity
+# IUMAN
 
-IDE agentico 100% locale in stile Google Antigravity.  
-Nessuna API key, nessun servizio cloud, nessun account. Tutto gira sul tuo Mac.
+IUMAN is a local-first agentic IDE for Apple Silicon. It combines Monaco, workspace-aware AI tools, a persistent terminal, browser and writing modes, automatic model routing, and local inference without mandatory cloud accounts or API keys.
 
-## Requisiti
+## Highlights
 
-- **macOS** Apple Silicon (M1/M2/M3/M4)
-- **16 GB** di memoria unificata (minimo)
-- **Node.js** ≥ 20 LTS
-- **Magnitude** (o altro server di inferenza OpenAI-compatible)
+- 100% local inference through Ollama, llama.cpp, or another OpenAI-compatible server
+- Monaco editor with multi-file state, save shortcuts, and workspace context
+- Agent tools for file access, shell commands, GitHub, and web content
+- Explicit approval before file writes, project creation, or shell execution
+- Persistent terminal sessions with live output
+- Coding, Browser, and Writing modes
+- Background Writing generation with TXT, Markdown, and Word-compatible DOC export
+- Session restoration for workspace, open files, unsaved edits, browser URL, drafts, and panel sizes
+- Live model name, generation status, tokens per second, and total task time
+- Automatic model routing with adaptive performance statistics
+- Optimized Qwen4-35B-A3B support for 16 GB M2 Pro systems through llama.cpp lazy loading
 
-## Setup rapido
+## Requirements
+
+- macOS on Apple Silicon
+- 16 GB unified memory minimum
+- Node.js 20 or later
+- Ollama for lightweight local models
+- Optional llama.cpp backend for Qwen4 and local GGUF models
+
+## Quick Start
 
 ```bash
-# Installa dipendenze
 npm install
-
-# Avvia in modalità sviluppo
 npm run dev
+```
 
-# Build per produzione
+Validation and production build:
+
+```bash
+npm run typecheck
 npm run build
-
-# Package macOS arm64 (DMG + ZIP)
 npm run build:mac
 ```
 
-## Configurazione Engine LLM
+`npm run build:mac` creates ARM64 DMG and ZIP artifacts under `dist/`.
 
-LocalGravity si connette a un server di inferenza locale OpenAI-compatible.  
-Default: **Magnitude** su `http://127.0.0.1:8080/v1`.
+## Recommended Models for 16 GB
 
-### Installare Magnitude
+| Task | Recommended model | Backend |
+|---|---|---|
+| Rich UI planning and complex review | Qwen4-35B-A3B UD-IQ2_XXS | llama.cpp |
+| HTML, CSS, JavaScript, and general coding | Qwen 2.5 Coder 7B | Ollama |
+| Fast coding | Qwen 2.5 Coder 3B | Ollama |
+| Writing | Gemma 3 4B | Ollama |
+| Fast tools and short tasks | Llama 3.2 3B | Ollama |
 
-1. Scarica Magnitude da [https://github.com/magnitude-dev/magnitude](https://github.com/magnitude-dev/magnitude)
-2. Avvia il server:
-   ```bash
-   magnitude serve --model <percorso-modello> --port 8080
-   ```
-3. Apri LocalGravity → Settings → verifica connessione
+## Automatic Model Routing
 
-### Modelli consigliati per 16 GB
+IUMAN supports four routing profiles:
 
-| Modello | Formato | RAM | Uso |
-|---------|---------|-----|-----|
-| Qwen 2.5 Coder 7B | Q4_K_M | ~5 GB | Coding, tool calling |
-| Llama 3.2 8B | Q4_K_M | ~5.5 GB | Uso generale |
-| Qwen 2.5 VL 7B | Q4_K_M | ~5.5 GB | Vision + testo |
-| Mistral 7B v0.3 | Q4_K_M | ~5 GB | Bilanciato |
+- **Auto** — selects the best model for each task and phase
+- **Fast** — prefers 3B models
+- **Quality** — prefers Qwen4 for complex reasoning and rich UI work
+- **Fixed** — always uses the manually selected model
 
-> ⚠️ Con 16 GB totali, il sistema operativo usa ~4-5 GB. L'app Electron ~700 MB.  
-> Il modello + KV cache deve stare nei restanti ~10 GB.  
-> Contesto 16k token è il default sicuro. Aumentare con cautela.
+The router keeps one large model resident at a time, verifies unload operations, and can switch models between planning, tool execution, coding, and review phases. It stores local performance statistics under:
 
-### Server alternativi supportati
-
-LocalGravity funziona con qualsiasi endpoint OpenAI-compatible:
-- **vllm-metal** — `http://127.0.0.1:8000/v1`
-- **Ollama** — `http://127.0.0.1:11434/v1`
-- **Strata** — endpoint personalizzato
-- **llama.cpp server** — `http://127.0.0.1:8080/v1`
-
-Configura base URL, porta e nome modello da **Settings** nell'app.
-
-## Architettura
-
+```text
+~/.iuman/model-performance.json
 ```
+
+Observed speed, reliability, and duration are available under **Settings → Advanced**.
+
+## Qwen4 on M2 Pro 16 GB
+
+IUMAN supports the verified Unsloth `Qwen4-35B-A3B-UD-IQ2_XXS` two-shard GGUF with:
+
+```text
+--load-mode mmap
+--lazy-mode on
+-ot per_layer_token_embd=CPU
+-ngl 35
+-c 8192
+-np 1
+-fa on
+-ctk q8_0
+-ctv q8_0
+--spec-type draft-mtp
+--spec-draft-n-max 2
+```
+
+The model is stored under `~/.iuman/models/`. IUMAN verifies both shard sizes and SHA-256 hashes before enabling startup.
+
+## Writing Mode
+
+Writing generation streams directly into the upper editor and continues while switching to Coding or Browser mode. Generated text can be edited and exported as:
+
+- Markdown (`.md`)
+- Plain text (`.txt`)
+- Microsoft Word 97–2003 (`.doc`, converted through macOS `textutil`)
+
+## Security
+
+- `contextIsolation: true`
+- `nodeIntegration: false`
+- sandboxed renderer
+- typed `contextBridge` API exposed as `window.iuman`
+- Zod validation at IPC boundaries
+- workspace path validation
+- approval dialogs before mutating tools
+- SHA-256 verification for Qwen4 model shards
+- verified PID, command, and model path before stopping an adopted llama.cpp server
+
+## Project Structure
+
+```text
 src/
-├── main/           # Processo principale Electron (Node.js)
-│   ├── index.ts    # Entry point, creazione finestra
-│   ├── database.ts # SQLite (better-sqlite3)
-│   └── ipc/        # Handler IPC con validazione zod
-├── preload/        # Bridge sicuro (contextBridge)
-│   ├── index.ts    # API esposte al renderer
-│   └── index.d.ts  # Tipi TypeScript
-└── renderer/       # UI React
-    ├── index.html
-    └── src/
-        ├── main.tsx
-        ├── App.tsx
-        ├── index.css
-        ├── components/
-        │   ├── Layout.tsx      # 3 pannelli ridimensionabili
-        │   ├── TitleBar.tsx    # Barra titolo macOS
-        │   └── panels/
-        │       ├── PanelLeft.tsx   # File tree + editor
-        │       ├── PanelCenter.tsx # Chat + artefatti
-        │       └── PanelRight.tsx  # Terminale + browser
-        ├── hooks/
-        │   └── useResizable.ts # Resize pannelli
-        └── store/
-            └── index.ts        # Zustand state
+├── main/
+│   ├── agent/          # Agent loop and tool calling
+│   ├── backends/       # Ollama, llama.cpp, vLLM, Hugging Face
+│   ├── engine/         # Streaming inference manager
+│   ├── routing/        # Model router and adaptive statistics
+│   ├── terminal/       # Persistent shell manager
+│   ├── tools/          # Workspace, shell, web, and GitHub tools
+│   ├── database.ts
+│   ├── index.ts
+│   └── ipc/handlers.ts
+├── preload/            # Typed renderer bridge
+└── renderer/           # React, Monaco, xterm, and UI panels
 ```
 
-## Sicurezza
+## Data Migration
 
-- `contextIsolation: true` — isolamento completo
-- `nodeIntegration: false` — nessun accesso Node dal renderer
-- `sandbox: true` — sandboxing processo renderer
-- **Preload** con `contextBridge` — API minimale e tipizzata
-- **Zod** — validazione di ogni messaggio IPC
-- **Content Security Policy** — restrict script/style/font sources
-- Ogni comando shell e scrittura file richiede **approvazione esplicita** dell'utente
+On first launch, IUMAN migrates the previous application profile and local model directory to the new IUMAN paths. A compatibility link is retained so existing llama.cpp launchers and downloaded Qwen4 files continue to work.
 
-## Milestone
+## Offline Operation
 
-| M | Contenuto | Stato |
-|---|-----------|-------|
-| 0 | Scaffold, layout 3 pannelli, sicurezza, build arm64 | ✅ |
-| 1 | Engine-manager, Settings, chat streaming, SQLite | 🔜 |
-| 2 | Allegati file, screenshot, vision | 🔜 |
-| 3 | Coding: file tree, Monaco, terminale, tools, diff review | 🔜 |
-| 4 | Browser: Playwright, DuckDuckGo, screenshot in chat | 🔜 |
-| 5 | Scrittura: capitoli, bibbia, export MD/DOCX | 🔜 |
-| 6 | Multi-sessione, permessi progetto, rifiniture UI | 🔜 |
+After the required models are downloaded, core coding, writing, terminal, and workspace features run locally. Web and GitHub tools require network access only when explicitly used.
 
-## Funzionamento offline
-
-Dopo aver scaricato il modello, LocalGravity funziona **completamente offline**.  
-La ricerca web non usa API: l'agente guida DuckDuckGo dentro il browser locale (Playwright).
-
-## Licenza
+## License
 
 MIT

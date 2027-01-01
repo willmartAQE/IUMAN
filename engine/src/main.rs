@@ -1,4 +1,4 @@
-//! LocalGravity Engine - High-performance local LLM inference
+//! IUMAN Engine - High-performance local LLM inference
 //!
 //! Architecture:
 //! - Candle for ML inference (supports Metal on macOS, Vulkan on Linux/Windows)
@@ -49,7 +49,7 @@ async fn main() -> Result<()> {
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "localgravity_engine=info,axum=info".into()),
+                .unwrap_or_else(|_| "iuman_engine=info,axum=info".into()),
         )
         .with(tracing_subscriber::fmt::layer())
         .init();
@@ -66,7 +66,7 @@ async fn main() -> Result<()> {
 
     // Start API server
     let addr: SocketAddr = format!("{}:{}", args.host, args.port).parse()?;
-    tracing::info!("🚀 LocalGravity Engine starting on {}", addr);
+    tracing::info!("🚀 IUMAN Engine starting on {}", addr);
     
     if let Some(model) = &args.model {
         tracing::info!("📦 Model: {}", model);

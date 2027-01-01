@@ -9,7 +9,7 @@ import { homedir } from 'os'
 import type { DownloadProgress, ModelSource } from './types'
 
 // Cartella per i modelli scaricati
-const MODELS_DIR = join(homedir(), '.localgravity', 'models')
+const MODELS_DIR = join(homedir(), '.iuman', 'models')
 
 export class HuggingFaceDownloader {
   private abortController: AbortController | null = null
@@ -109,7 +109,7 @@ export class HuggingFaceDownloader {
       const response = await fetch(url, {
         signal: this.abortController.signal,
         headers: {
-          'User-Agent': 'LocalGravity/1.0'
+          'User-Agent': 'IUMAN/1.0'
         }
       })
 
@@ -126,7 +126,7 @@ export class HuggingFaceDownloader {
 
       const reader = response.body?.getReader()
       if (!reader) {
-        throw new Error('Impossibile leggere lo stream')
+        throw new Error('Unable to read stream')
       }
 
       while (true) {

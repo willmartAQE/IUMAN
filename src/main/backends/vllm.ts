@@ -6,7 +6,8 @@
 import { spawn, ChildProcess } from 'child_process'
 import { existsSync } from 'fs'
 import { join } from 'path'
-import type { BackendConfig, ChatMessage } from './types'
+import type { BackendConfig } from './types'
+import type { ChatMessage } from '../engine/types'
 
 export class VLLMBackend {
   private process: ChildProcess | null = null
@@ -134,7 +135,7 @@ export class VLLMBackend {
     controller: AbortController
   ): Promise<void> {
     if (!this.config) {
-      onError('Server non configurato')
+      onError('Server is not configured')
       return
     }
 
@@ -164,7 +165,7 @@ export class VLLMBackend {
 
       const reader = response.body?.getReader()
       if (!reader) {
-        throw new Error('Impossibile leggere lo stream')
+        throw new Error('Unable to read stream')
       }
 
       const decoder = new TextDecoder()

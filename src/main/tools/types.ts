@@ -35,13 +35,13 @@ export const TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'read_file',
-      description: 'Legge il contenuto di un file',
+      description: 'Read a file',
       parameters: {
         type: 'object',
         properties: {
           path: {
             type: 'string',
-            description: 'Percorso relativo del file nel workspace'
+            description: 'Relative file path in the workspace'
           }
         },
         required: ['path']
@@ -52,17 +52,17 @@ export const TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'write_file',
-      description: 'Crea o sovrascrive un file con il contenuto specificato',
+      description: 'Create or overwrite a file with the specified content',
       parameters: {
         type: 'object',
         properties: {
           path: {
             type: 'string',
-            description: 'Percorso relativo del file nel workspace'
+            description: 'Relative file path in the workspace'
           },
           content: {
             type: 'string',
-            description: 'Contenuto da scrivere nel file'
+            description: 'Content to write'
           }
         },
         required: ['path', 'content']
@@ -73,13 +73,13 @@ export const TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'list_directory',
-      description: 'Elenca il contenuto di una directory',
+      description: 'List a directory',
       parameters: {
         type: 'object',
         properties: {
           path: {
             type: 'string',
-            description: 'Percorso relativo della directory (default: radice workspace)'
+            description: 'Relative directory path (default: workspace root)'
           }
         },
         required: []
@@ -111,7 +111,7 @@ export const TOOL_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'run_command',
-      description: 'Esegue un comando shell nel workspace',
+      description: 'Run a shell command in the workspace',
       parameters: {
         type: 'object',
         properties: {

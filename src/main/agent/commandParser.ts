@@ -123,7 +123,7 @@ export function parseCommands(text: string): ParsedCommand[] {
     while ((match = pattern.exec(text)) !== null) {
       const fullCommand = match[0].startsWith('npm') || match[0].startsWith('node') || match[0].startsWith('git')
         ? match[0]
-        : `esegui il comando ${match[1]}`
+        : `run command ${match[1]}`
       commands.push({
         type: 'run_command',
         action: 'run',
@@ -148,11 +148,11 @@ export function parseCommands(text: string): ParsedCommand[] {
 export function formatConfirmation(cmd: ParsedCommand): string {
   switch (cmd.type) {
     case 'create_file':
-      return `📝 Creare il file \`${cmd.path}\`?`
+      return `📝 Create file \`${cmd.path}\`?`
     case 'read_file':
-      return `📖 Leggere il file \`${cmd.path}\`?`
+      return `📖 Read file \`${cmd.path}\`?`
     case 'list_files':
-      return `📁 Elencare i file in \`${cmd.path || 'workspace'}\`?`
+      return `📁 List files in \`${cmd.path || 'workspace'}\`?`
     case 'run_command':
       return `⚡ Eseguire: \`${cmd.command}\`?`
     default:

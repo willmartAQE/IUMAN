@@ -1,9 +1,47 @@
 import { app, BrowserWindow, shell } from 'electron'
-import { join } from 'path'
+import { join, dirname } from 'path'
+import { homedir } from 'os'
+import { existsSync, renameSync, symlinkSync, mkdirSync } from 'fs'
+import { fileURLToPath } from 'url'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { registerIpcHandlers } from './ipc/handlers'
 import { initDatabase, getSettings } from './database'
 import { engineManager } from './engine'
+
+function migrateLegacyData(): void {
+  try {
+    const appData = app.getPath('appData')
+    const legacyUserData = join(appData, 'localgravity')
+    const iumanUserData = join(appData, 'IUMAN')
+    if (!existsSync(iumanUserData) && existsSync(legacyUserData)) {
+      renameSync(legacyUserData, iumanUserData)
+    }
+    mkdirSync(iumanUserData, { recursive: true })
+    app.setPath('userData', iumanUserData)
+
+    const legacyHome = join(homedir(), '.localgravity')
+    const iumanHome = join(homedir(), '.iuman')
+    if (!existsSync(iumanHome) && existsSync(legacyHome)) {
+      renameSync(legacyHome, iumanHome)
+    }
+    mkdirSync(iumanHome, { recursive: true })
+    if (!existsSync(legacyHome)) {
+      symlinkSync(iumanHome, legacyHome, 'dir')
+    }
+  } catch (error) {
+    console.error('[IUMAN] Legacy data migration failed:', error)
+  }
+}
+
+migrateLegacyData()
+
+// Qwen4 uses most of the Metal budget available on 16 GB Macs.
+// Electron in GPU mode può perdere il device/command buffer e chiudere il
+// renderer. L'interfaccia usa rendering software, lasciando Metal al modello.
+app.disableHardwareAcceleration()
+
+// In ES modules __dirname non esiste, lo ricaviamo da import.meta.url
+const __dirname = dirname(fileURLToPath(import.meta.url))
 
 // Cattura errori non gestiti
 process.on('uncaughtException', (error) => {
@@ -55,7 +93,7 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
-  electronApp.setAppUserModelId('com.localgravity')
+  electronApp.setAppUserModelId('com.iuman')
 
   // Scorciatoie dev: F12 per devtools, Ctrl+R per reload
   app.on('browser-window-created', (_, window) => {

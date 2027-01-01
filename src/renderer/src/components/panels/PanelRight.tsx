@@ -14,7 +14,7 @@ export function PanelRight(): JSX.Element {
     <div className="flex flex-col h-full bg-lg-surface">
       {/* Header */}
       <div className="flex items-center justify-between px-3 py-2 border-b border-lg-border flex-shrink-0">
-        <span className="text-xs font-medium text-lg-text-dim">⌨️ Terminale</span>
+        <span className="text-xs font-medium text-lg-text-dim">⌨️ Terminal</span>
       </div>
 
       {/* Terminale */}
@@ -82,25 +82,26 @@ function TerminalPanel(): JSX.Element {
     xtermRef.current = xterm
     fitAddonRef.current = fitAddon
 
-    // Crea il terminale nel main process
-    window.localgravity.createTerminal(terminalIdRef.current, workspacePath || undefined)
-
-    // Ascolta dati dal backend
-    const unsubData = window.localgravity.onTerminalData((id, data) => {
+    // Registra i listener PRIMA di creare la sessione, così non perdiamo
+    // banner e prompt iniziali inviati immediatamente dal main process.
+    const unsubData = window.iuman.onTerminalData((id, data) => {
       if (id === terminalIdRef.current && xtermRef.current) {
         xtermRef.current.write(data)
       }
     })
 
-    const unsubExit = window.localgravity.onTerminalExit((id, code) => {
+    const unsubExit = window.iuman.onTerminalExit((id, code) => {
       if (id === terminalIdRef.current) {
-        xtermRef.current?.write(`\r\n[Processo terminato con codice ${code}]\r\n`)
+        xtermRef.current?.write(`\r\n[Process exited with code ${code}]\r\n`)
       }
     })
 
-    // Invia input al backend - questo è il fix principale
+    // Crea il terminale nel main process dopo aver registrato i listener.
+    window.iuman.createTerminal(terminalIdRef.current, workspacePath || undefined)
+
+    // Invia input al backend
     xterm.onData((data) => {
-      window.localgravity.writeTerminal(terminalIdRef.current, data)
+      window.iuman.writeTerminal(terminalIdRef.current, data)
     })
 
     // Resize handler
@@ -109,7 +110,7 @@ function TerminalPanel(): JSX.Element {
         fitAddonRef.current.fit()
         const dims = fitAddonRef.current.proposeDimensions()
         if (dims) {
-          window.localgravity.resizeTerminal(terminalIdRef.current, dims.cols, dims.rows)
+          window.iuman.resizeTerminal(terminalIdRef.current, dims.cols, dims.rows)
         }
       }
     }
@@ -121,7 +122,7 @@ function TerminalPanel(): JSX.Element {
       unsubData()
       unsubExit()
       resizeObserver.disconnect()
-      window.localgravity.destroyTerminal(terminalIdRef.current)
+      window.iuman.destroyTerminal(terminalIdRef.current)
       xterm.dispose()
       xtermRef.current = null
     }
@@ -130,7 +131,7 @@ function TerminalPanel(): JSX.Element {
   // Aggiorna cwd quando workspace cambia
   useEffect(() => {
     if (workspacePath && xtermRef.current) {
-      window.localgravity.writeTerminal(terminalIdRef.current, `cd "${workspacePath}"\n`)
+      window.iuman.writeTerminal(terminalIdRef.current, `cd "${workspacePath}"\n`)
     }
   }, [workspacePath])
 
@@ -147,7 +148,7 @@ function TerminalPanel(): JSX.Element {
               }
             }}
             className="text-[10px] text-lg-text-dim hover:text-lg-text transition-colors"
-            title="Cancella"
+            title="Clear"
           >
             🗑️
           </button>

@@ -1,4 +1,4 @@
-# LocalGravity - Milestones
+# IUMAN - Milestones
 
 ## Progetto
 IDE locale con AI integrata usando Tauri 2.0 + React + Ollama
@@ -21,7 +21,7 @@ IDE locale con AI integrata usando Tauri 2.0 + React + Ollama
 
 ### Milestone 3: Deployment
 - [x] Git repository inizializzato
-- [x] Push su GitHub: https://github.com/willmartAQE/LocalGravity
+- [x] Push to GitHub: https://github.com/willmartAQE/IUMAN
 - [x] Branch main sincronizzato
 
 ---

@@ -6,7 +6,8 @@
 import { app } from 'electron'
 import { existsSync } from 'fs'
 import { join } from 'path'
-import type { BackendConfig, BackendType, ChatMessage, DownloadProgress, ModelSource } from './types'
+import type { BackendConfig, BackendType, DownloadProgress, ModelSource } from './types'
+import type { ChatMessage } from '../engine/types'
 import { huggingfaceDownloader } from './huggingface'
 import { llamaCppBackend } from './llamacpp'
 import { vllmBackend } from './vllm'
@@ -64,16 +65,17 @@ class BackendManager {
    */
   async startBackend(config: BackendConfig): Promise<{ success: boolean; error?: string }> {
     this.config = config
+    this.activeBackend = config.type
 
     try {
       switch (config.type) {
         case 'vllm':
           const vllmSuccess = await vllmBackend.start(config)
-          return { success: vllmSuccess, error: vllmSuccess ? undefined : 'Impossibile avviare vLLM' }
+          return { success: vllmSuccess, error: vllmSuccess ? undefined : 'Unable to start vLLM' }
 
         case 'llamacpp':
           const llamacppSuccess = await llamaCppBackend.start(config)
-          return { success: llamacppSuccess, error: llamacppSuccess ? undefined : 'Impossibile avviare llama.cpp' }
+          return { success: llamacppSuccess, error: llamacppSuccess ? undefined : 'Unable to start llama.cpp' }
 
         case 'ollama':
         default:
@@ -105,7 +107,7 @@ class BackendManager {
     const controller = new AbortController()
 
     if (!this.config) {
-      onError('Backend non configurato')
+      onError('Backend is not configured')
       return controller
     }
 
@@ -183,7 +185,7 @@ class BackendManager {
   async selectLocalModel(): Promise<string | null> {
     const { dialog, BrowserWindow } = await import('electron')
     const result = await dialog.showOpenDialog(BrowserWindow.getAllWindows()[0], {
-      title: 'Seleziona modello GGUF',
+      title: 'Select GGUF model',
       filters: [{ name: 'GGUF Files', extensions: ['gguf'] }],
       properties: ['openFile']
     })

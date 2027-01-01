@@ -1,6 +1,6 @@
 /**
- * Tool per filesystem e shell.
- * Tutte le operazioni sono limitate al workspace aperto.
+ * Tool per filesystem, shell e web.
+ * Tutte le operazioni filesystem sono limitate al workspace aperto.
  */
 
 import { promises as fs } from 'fs'
@@ -35,16 +35,16 @@ export class ToolsManager {
    */
   private validatePath(path: string): { valid: boolean; fullPath?: string; error?: string } {
     if (!this.workspacePath) {
-      return { valid: false, error: 'Nessun workspace aperto' }
+      return { valid: false, error: 'No workspace is open' }
     }
 
     // Risolvi il percorso completo
     const fullPath = path.startsWith('/') ? path : join(this.workspacePath, path)
-    
+
     // Verifica che sia dentro il workspace
     const relativePath = relative(this.workspacePath, fullPath)
     if (relativePath.startsWith('..') || relativePath.startsWith('/')) {
-      return { valid: false, error: 'Percorso fuori dal workspace' }
+      return { valid: false, error: 'Path is outside the workspace' }
     }
 
     return { valid: true, fullPath }
@@ -63,7 +63,7 @@ export class ToolsManager {
       const content = await fs.readFile(validation.fullPath!, 'utf-8')
       return { success: true, data: { path, content } }
     } catch (error) {
-      return { success: false, error: `Errore lettura file: ${(error as Error).message}` }
+      return { success: false, error: `File read error: ${(error as Error).message}` }
     }
   }
 
@@ -80,11 +80,11 @@ export class ToolsManager {
       // Crea le directory necessarie
       const dir = dirname(validation.fullPath!)
       await fs.mkdir(dir, { recursive: true })
-      
+
       await fs.writeFile(validation.fullPath!, content, 'utf-8')
       return { success: true, data: { path, size: content.length } }
     } catch (error) {
-      return { success: false, error: `Errore scrittura file: ${(error as Error).message}` }
+      return { success: false, error: `File write error: ${(error as Error).message}` }
     }
   }
 
@@ -102,10 +102,10 @@ export class ToolsManager {
       const items: FileInfo[] = await Promise.all(
         entries.map(async (entry): Promise<FileInfo> => {
           const fullPath = join(validation.fullPath!, entry.name)
-          const stats = entry.isSymbolicLink() 
+          const stats = entry.isSymbolicLink()
             ? await fs.lstat(fullPath).catch(() => null)
             : await fs.stat(fullPath).catch(() => null)
-          
+
           return {
             name: entry.name,
             path: relative(this.workspacePath!, fullPath),
@@ -124,7 +124,7 @@ export class ToolsManager {
 
       return { success: true, data: items }
     } catch (error) {
-      return { success: false, error: `Errore lettura directory: ${(error as Error).message}` }
+      return { success: false, error: `Directory read error: ${(error as Error).message}` }
     }
   }
 
@@ -140,10 +140,10 @@ export class ToolsManager {
     try {
       // Per ora usiamo grep nativo
       const results: SearchResult[] = []
-      
+
       // Implementazione semplificata con grep
       const grepProcess = spawn('grep', ['-rn', '--include=*.ts', '--include=*.tsx', '--include=*.js', '--include=*.jsx', '--include=*.py', '--include=*.md', query, validation.fullPath!])
-      
+
       const output = await new Promise<string>((resolve, reject) => {
         let stdout = ''
         let stderr = ''
@@ -171,24 +171,167 @@ export class ToolsManager {
 
       return { success: true, data: results.slice(0, 100) } // Limita risultati
     } catch (error) {
-      return { success: false, error: `Errore ricerca: ${(error as Error).message}` }
+      return { success: false, error: `Search error: ${(error as Error).message}` }
+    }
+  }
+
+  /**
+   * Scarica il contenuto di una pagina web.
+   */
+  async webFetch(url: string): Promise<ToolResult> {
+    try {
+      // Validazione URL
+      const parsedUrl = new URL(url)
+      if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
+        return { success: false, error: 'Unsupported protocol. Use HTTP or HTTPS.' }
+      }
+
+      const response = await fetch(url, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+        }
+      })
+
+      if (!response.ok) {
+        return { success: false, error: `HTTP error: ${response.status} ${response.statusText}` }
+      }
+
+      const contentType = response.headers.get('content-type') || ''
+      let content: string
+
+      if (contentType.includes('application/json')) {
+        const json = await response.json()
+        content = JSON.stringify(json, null, 2)
+      } else {
+        // Per HTML e altri contenuti di testo
+        content = await response.text()
+
+        // Se è HTML, estrai il contenuto testuale principale
+        if (contentType.includes('text/html')) {
+          // Rimuovi script, style, e tag vari per ottenere testo pulito
+          content = content
+            .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
+            .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, '')
+            .replace(/<nav\b[^<]*(?:(?!<\/nav>)<[^<]*)*<\/nav>/gi, '')
+            .replace(/<footer\b[^<]*(?:(?!<\/footer>)<[^<]*)*<\/footer>/gi, '')
+            .replace(/<header\b[^<]*(?:(?!<\/header>)<[^<]*)*<\/header>/gi, '')
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 15000) // Limita a 15KB di testo
+        }
+      }
+
+      return {
+        success: true,
+        data: {
+          url,
+          contentType,
+          content: content.slice(0, 20000) // Limita a 20KB totali
+        }
+      }
+    } catch (error) {
+      return { success: false, error: `Fetch error: ${(error as Error).message}` }
+    }
+  }
+
+  /**
+   * Ottiene informazioni su un repository GitHub.
+   */
+  async githubFetch(owner: string, repo: string, path: string = ''): Promise<ToolResult> {
+    try {
+      // Costruisci l'URL dell'API GitHub
+      let apiUrl = `https://api.github.com/repos/${owner}/${repo}`
+
+      if (path) {
+        // Se c'è un path, ottieni il contenuto del file/directory
+        apiUrl += `/contents/${path}`
+      }
+
+      const response = await fetch(apiUrl, {
+        headers: {
+          'Accept': 'application/vnd.github.v3+json',
+          'User-Agent': 'IUMAN-IDE'
+        }
+      })
+
+      if (!response.ok) {
+        if (response.status === 404) {
+          return { success: false, error: 'Repository or path not found' }
+        }
+        return { success: false, error: `GitHub API error: ${response.status}` }
+      }
+
+      const data = await response.json()
+
+      // Se è un file, decodifica il contenuto base64
+      if (data.type === 'file' && data.content) {
+        const content = Buffer.from(data.content, 'base64').toString('utf-8')
+        return {
+          success: true,
+          data: {
+            type: 'file',
+            name: data.name,
+            path: data.path,
+            size: data.size,
+            content: content.slice(0, 20000)
+          }
+        }
+      }
+
+      // Se è una directory, lista i contenuti
+      if (Array.isArray(data)) {
+        const items = data.map((item: { name: string; type: string; path: string; size?: number }) => ({
+          name: item.name,
+          type: item.type,
+          path: item.path,
+          size: item.size
+        }))
+        return {
+          success: true,
+          data: {
+            type: 'directory',
+            path,
+            items
+          }
+        }
+      }
+
+      // Info del repository
+      return {
+        success: true,
+        data: {
+          type: 'repo',
+          name: data.name,
+          fullName: data.full_name,
+          description: data.description,
+          stars: data.stargazers_count,
+          language: data.language,
+          url: data.html_url
+        }
+      }
+    } catch (error) {
+      return { success: false, error: `GitHub error: ${(error as Error).message}` }
     }
   }
 
   /**
    * Esegue un comando shell.
+   * @param onChunk callback opzionale invocato man mano che arriva output
+   *                (stdout/stderr), per mostrarlo live nell'UI invece di
+   *                aspettare la fine del comando.
    */
-  async runCommand(command: string, timeout: number = 30000): Promise<ToolResult> {
+  async runCommand(
+    command: string,
+    timeout: number = 30000,
+    onChunk?: (chunk: string, stream: 'stdout' | 'stderr') => void
+  ): Promise<ToolResult> {
     if (!this.workspacePath) {
-      return { success: false, error: 'Nessun workspace aperto' }
+      return { success: false, error: 'No workspace is open' }
     }
 
-    // Verifica che il comando sia nella whitelist o chiedi conferma
-    const cmdParts = command.split(' ')
-    const baseCmd = cmdParts[0]
-    
     // Per ora accettiamo tutti i comandi (la conferma è gestita a livello superiore)
-    
+
     try {
       const result = await new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
         const proc = spawn('sh', ['-c', command], {
@@ -199,12 +342,20 @@ export class ToolsManager {
         let stdout = ''
         let stderr = ''
 
-        proc.stdout.on('data', (data) => stdout += data)
-        proc.stderr.on('data', (data) => stderr += data)
+        proc.stdout.on('data', (data) => {
+          const text = data.toString()
+          stdout += text
+          onChunk?.(text, 'stdout')
+        })
+        proc.stderr.on('data', (data) => {
+          const text = data.toString()
+          stderr += text
+          onChunk?.(text, 'stderr')
+        })
 
         const timer = setTimeout(() => {
           proc.kill()
-          reject(new Error('Comando interrotto per timeout'))
+          reject(new Error('Command timed out'))
         }, timeout)
 
         proc.on('close', (code) => {
@@ -215,15 +366,15 @@ export class ToolsManager {
         proc.on('error', reject)
       })
 
-      return { 
-        success: true, 
-        data: { 
+      return {
+        success: true,
+        data: {
           stdout: result.stdout.slice(0, 10000), // Limita output
           stderr: result.stderr.slice(0, 1000)
-        } 
+        }
       }
     } catch (error) {
-      return { success: false, error: `Errore esecuzione: ${(error as Error).message}` }
+      return { success: false, error: `Execution error: ${(error as Error).message}` }
     }
   }
 }

@@ -1,4 +1,4 @@
-//! HTTP API for LocalGravity Engine
+//! HTTP API for IUMAN Engine
 
 use axum::{
     extract::State,

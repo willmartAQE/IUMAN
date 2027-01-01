@@ -30,7 +30,7 @@ export function CodeEditor({ filePath, content, language, onChange, readOnly = f
     editorRef.current = monaco.editor.create(containerRef.current, {
       value: content,
       language: language || detectLanguage(filePath),
-      theme: 'localgravity-dark',
+      theme: 'iuman-dark',
       fontSize: 13,
       fontFamily: "'JetBrains Mono', 'Fira Code', 'SF Mono', monospace",
       lineHeight: 1.6,
@@ -150,10 +150,10 @@ export function EmptyEditor(): JSX.Element {
   return (
     <div className="h-full w-full flex flex-col items-center justify-center bg-lg-bg text-center px-8">
       <div className="text-6xl mb-6 opacity-30">📝</div>
-      <h3 className="text-lg font-medium text-lg-text mb-2">Nessun file aperto</h3>
+      <h3 className="text-lg font-medium text-lg-text mb-2">No file open</h3>
       <p className="text-sm text-lg-text-dim max-w-md">
-        Seleziona un file dal pannello a sinistra per visualizzarlo nell'editor.
-        Puoi anche chiedere all'agente di creare o modificare file.
+        Select a file from the left panel to open it in the editor.
+        You can also ask the agent to create or modify files.
       </p>
     </div>
   )

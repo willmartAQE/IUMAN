@@ -1,6 +1,6 @@
 {
-  "appId": "com.localgravity.app",
-  "productName": "LocalGravity",
+  "appId": "com.iuman.app",
+  "productName": "IUMAN",
   "directories": {
     "buildResources": "build",
     "output": "dist"

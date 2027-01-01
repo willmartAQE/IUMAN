@@ -1,16 +1,27 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
 // Types
-export interface LocalGravityAPI {
+export interface IUMANAPI {
   getSettings: () => Promise<Settings>
   saveSettings: (settings: Settings) => Promise<{ success: boolean; error?: string }>
   getAppInfo: () => Promise<AppInfo>
   openWorkspace: () => Promise<{ canceled: boolean; path: string | null }>
+  saveWritingDocument: (request: WritingSaveRequest) => Promise<{ success: boolean; canceled: boolean; path?: string; error?: string }>
   getEngineStatus: () => Promise<EngineStatus>
-  sendChat: (messages: Array<{ role: string; content: string }>) => Promise<{ success: boolean; error?: string }>
+  sendChat: (messages: Array<{ role: string; content: string }>, options?: ChatRequestOptions) => Promise<{ success: boolean; error?: string }>
+  generateWebsite: (prompt: string) => Promise<{ success: boolean; error?: string }>
+  cancelGeneration: () => Promise<{ success: boolean }>
+  sendWritingRequest: (messages: Array<{ role: string; content: string }>, options?: ChatRequestOptions) => Promise<{ success: boolean; error?: string }>
+  onWritingToken: (callback: (token: string) => void) => () => void
+  onWritingComplete: (callback: () => void) => () => void
+  onWritingError: (callback: (error: string) => void) => () => void
+  listModels: () => Promise<{ success: boolean; models: Array<{ name: string; size?: number; backend?: 'ollama' | 'llamacpp'; port?: number }>; error?: string }>
+  getRoutingStats: () => Promise<{ entries: ModelPerformanceEntry[] }>
   onChatToken: (callback: (token: string) => void) => () => void
   onChatComplete: (callback: () => void) => () => void
   onChatError: (callback: (error: string) => void) => () => void
+  onGenerationMetrics: (callback: (data: { tokensPerSecond: number }) => void) => () => void
+  onGenerationStatus: (callback: (data: GenerationStatus) => void) => () => void
   // File System
   listDirectory: (path?: string) => Promise<{ success: boolean; data?: FileInfo[]; error?: string }>
   readFile: (path: string) => Promise<{ success: boolean; data?: { path: string; content: string }; error?: string }>
@@ -21,10 +32,14 @@ export interface LocalGravityAPI {
   openExternal: (url: string) => Promise<{ success: boolean }>
   // Workspace
   getWorkspace: () => Promise<{ path: string | null }>
+  setWorkspace: (path: string) => Promise<{ success: boolean }>
   // Backend Management
   detectBackends: () => Promise<Array<{ type: string; available: boolean; name: string }>>
   startBackend: (config: BackendConfig) => Promise<{ success: boolean; error?: string }>
   stopBackend: () => Promise<{ success: boolean }>
+  getQwen4Status: () => Promise<Qwen4Status>
+  startQwen4: () => Promise<{ success: boolean; error?: string }>
+  stopQwen4: () => Promise<{ success: boolean }>
   // HuggingFace Models
   getPopularModels: () => Promise<ModelSource[]>
   downloadModel: (url: string, name: string) => Promise<{ success: boolean; path?: string; error?: string }>
@@ -47,8 +62,18 @@ export interface LocalGravityAPI {
   createConversation: (id: string, title?: string) => Promise<{ success: boolean; conversation?: ConversationData }>
   updateConversationTitle: (id: string, title: string) => Promise<{ success: boolean }>
   deleteConversation: (id: string) => Promise<{ success: boolean }>
+  clearConversationMessages: (id: string) => Promise<{ success: boolean }>
   getConversationMessages: (id: string) => Promise<{ messages: MessageData[] }>
   addConversationMessage: (conversationId: string, message: MessageData) => Promise<{ success: boolean }>
+  // Agent
+  executeAgent: (request: AgentRequest) => Promise<{ success: boolean; error?: string }>
+  cancelAgent: () => Promise<{ success: boolean }>
+  resetAgent: () => Promise<{ success: boolean }>
+  onAgentToolCall: (callback: (data: { toolName: string; args: Record<string, unknown> }) => void) => () => void
+  onAgentToolResult: (callback: (data: { toolName: string; result: Record<string, unknown> }) => void) => () => void
+  onAgentConfirmationRequest: (callback: (data: { requestId: string; toolName: string; args: Record<string, unknown> }) => void) => () => void
+  respondAgentConfirmation: (requestId: string, approved: boolean) => Promise<{ success: boolean; error?: string }>
+  onAgentToolOutput: (callback: (data: { toolName: string; chunk: string; stream: 'stdout' | 'stderr' }) => void) => () => void
 }
 
 export interface Settings { 
@@ -60,8 +85,38 @@ export interface Settings {
   temperature?: number
   topP?: number
   systemPrompt?: string
+  routingMode?: 'auto' | 'speed' | 'quality' | 'fixed'
+}
+export interface ChatRequestOptions {
+  systemPrompt?: string
+  temperature?: number
+  topP?: number
+  maxTokens?: number
+}
+export interface GenerationStatus {
+  phase: 'preparing' | 'prompt' | 'generating' | 'tool' | 'continuing' | 'completed' | 'error' | 'idle'
+  message: string
+  elapsedSeconds: number
+  progress?: number
+  generatedTokens?: number
+}
+export interface ModelPerformanceEntry {
+  model: string
+  task: 'coding' | 'execution' | 'website' | 'writing'
+  samples: number
+  successes: number
+  failures: number
+  averageTokensPerSecond: number
+  averageDurationSeconds: number
+  lastUsedAt: number
 }
 export interface AppInfo { name: string; version: string; platform: string; arch: string }
+export interface WritingSaveRequest {
+  title: string
+  content: string
+  currentPath?: string | null
+  saveAs?: boolean
+}
 export interface EngineStatus { running: boolean; endpoint: string | null; modelName: string | null; modelLoaded: boolean; error: string | null; lastCheck: number | null }
 export interface FileInfo { name: string; path: string; type: 'file' | 'directory'; size?: number; modified?: number }
 export interface SearchResult { path: string; line: number; column: number; content: string }
@@ -78,11 +133,26 @@ export interface BackendConfig {
 }
 export interface ModelSource { type: string; name: string; path?: string; url?: string; size?: number; downloaded?: boolean }
 export interface DownloadProgress { modelId: string; progress: number; downloadedBytes: number; totalBytes: number; status: string; error?: string }
+export interface Qwen4Status {
+  installed: boolean
+  modelReady: boolean
+  downloadedBytes: number
+  totalBytes: number
+  serverRunning: boolean
+  modelPath: string
+}
 export interface ConversationData { id: string; title: string; createdAt: number; updatedAt: number }
 export interface MessageData { id: string; conversationId: string; role: 'user' | 'assistant' | 'system'; content: string; timestamp: number }
+export interface AgentRequest {
+  history: Array<{ role: 'user' | 'assistant'; content: string }>
+  editorContext?: {
+    activeFile?: { path: string; content: string; isDirty: boolean }
+    openFilePaths?: string[]
+  }
+}
 
 // Expose API
-contextBridge.exposeInMainWorld('localgravity', {
+contextBridge.exposeInMainWorld('iuman', {
   // Settings
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: (s: Settings) => ipcRenderer.invoke('settings:save', s),
@@ -90,11 +160,33 @@ contextBridge.exposeInMainWorld('localgravity', {
   
   // Workspace
   openWorkspace: () => ipcRenderer.invoke('dialog:openWorkspace'),
+  saveWritingDocument: (request: WritingSaveRequest) => ipcRenderer.invoke('writing:save', request),
   getWorkspace: () => ipcRenderer.invoke('workspace:get'),
+  setWorkspace: (path: string) => ipcRenderer.invoke('workspace:set', path),
   
   // Engine
   getEngineStatus: () => ipcRenderer.invoke('engine:status'),
-  sendChat: (m: Array<{ role: string; content: string }>) => ipcRenderer.invoke('chat:send', m),
+  sendChat: (m: Array<{ role: string; content: string }>, options?: ChatRequestOptions) => ipcRenderer.invoke('chat:send', m, options),
+  generateWebsite: (prompt: string) => ipcRenderer.invoke('codegen:website', prompt),
+  cancelGeneration: () => ipcRenderer.invoke('generation:cancel'),
+  sendWritingRequest: (m: Array<{ role: string; content: string }>, options?: ChatRequestOptions) => ipcRenderer.invoke('writing:generate', m, options),
+  onWritingToken: (cb: (token: string) => void) => {
+    const handler = (_event: unknown, token: string) => cb(token)
+    ipcRenderer.on('writing:token', handler)
+    return () => ipcRenderer.removeListener('writing:token', handler)
+  },
+  onWritingComplete: (cb: () => void) => {
+    const handler = () => cb()
+    ipcRenderer.on('writing:complete', handler)
+    return () => ipcRenderer.removeListener('writing:complete', handler)
+  },
+  onWritingError: (cb: (error: string) => void) => {
+    const handler = (_event: unknown, error: string) => cb(error)
+    ipcRenderer.on('writing:error', handler)
+    return () => ipcRenderer.removeListener('writing:error', handler)
+  },
+  listModels: () => ipcRenderer.invoke('engine:listModels'),
+  getRoutingStats: () => ipcRenderer.invoke('routing:stats'),
   onChatToken: (cb: (t: string) => void) => {
     const h = (_e: unknown, t: string) => cb(t)
     ipcRenderer.on('chat:token', h)
@@ -108,6 +200,16 @@ contextBridge.exposeInMainWorld('localgravity', {
     const h = (_e: unknown, e: string) => cb(e)
     ipcRenderer.on('chat:error', h)
     return () => ipcRenderer.removeListener('chat:error', h)
+  },
+  onGenerationMetrics: (cb: (data: { tokensPerSecond: number }) => void) => {
+    const h = (_e: unknown, data: { tokensPerSecond: number }) => cb(data)
+    ipcRenderer.on('engine:metrics', h)
+    return () => ipcRenderer.removeListener('engine:metrics', h)
+  },
+  onGenerationStatus: (cb: (data: GenerationStatus) => void) => {
+    const h = (_e: unknown, data: GenerationStatus) => cb(data)
+    ipcRenderer.on('generation:status', h)
+    return () => ipcRenderer.removeListener('generation:status', h)
   },
   
   // File System
@@ -124,6 +226,9 @@ contextBridge.exposeInMainWorld('localgravity', {
   detectBackends: () => ipcRenderer.invoke('backend:detect'),
   startBackend: (config: BackendConfig) => ipcRenderer.invoke('backend:start', config),
   stopBackend: () => ipcRenderer.invoke('backend:stop'),
+  getQwen4Status: () => ipcRenderer.invoke('qwen4:status'),
+  startQwen4: () => ipcRenderer.invoke('qwen4:start'),
+  stopQwen4: () => ipcRenderer.invoke('qwen4:stop'),
   
   // HuggingFace Models
   getPopularModels: () => ipcRenderer.invoke('models:popular'),
@@ -159,6 +264,32 @@ contextBridge.exposeInMainWorld('localgravity', {
   createConversation: (id: string, title?: string) => ipcRenderer.invoke('conversations:create', id, title),
   updateConversationTitle: (id: string, title: string) => ipcRenderer.invoke('conversations:updateTitle', id, title),
   deleteConversation: (id: string) => ipcRenderer.invoke('conversations:delete', id),
+  clearConversationMessages: (id: string) => ipcRenderer.invoke('conversations:clearMessages', id),
   getConversationMessages: (id: string) => ipcRenderer.invoke('conversations:getMessages', id),
-  addConversationMessage: (conversationId: string, message: MessageData) => ipcRenderer.invoke('conversations:addMessage', conversationId, message)
-} satisfies LocalGravityAPI)
+  addConversationMessage: (conversationId: string, message: MessageData) => ipcRenderer.invoke('conversations:addMessage', conversationId, message),
+  // Agent
+  executeAgent: (request: AgentRequest) => ipcRenderer.invoke('agent:execute', request),
+  cancelAgent: () => ipcRenderer.invoke('agent:cancel'),
+  resetAgent: () => ipcRenderer.invoke('agent:reset'),
+  onAgentToolCall: (cb: (data: { toolName: string; args: Record<string, unknown> }) => void) => {
+    const h = (_e: unknown, data: { toolName: string; args: Record<string, unknown> }) => cb(data)
+    ipcRenderer.on('agent:toolCall', h)
+    return () => ipcRenderer.removeListener('agent:toolCall', h)
+  },
+  onAgentToolResult: (cb: (data: { toolName: string; result: Record<string, unknown> }) => void) => {
+    const h = (_e: unknown, data: { toolName: string; result: Record<string, unknown> }) => cb(data)
+    ipcRenderer.on('agent:toolResult', h)
+    return () => ipcRenderer.removeListener('agent:toolResult', h)
+  },
+  onAgentConfirmationRequest: (cb: (data: { requestId: string; toolName: string; args: Record<string, unknown> }) => void) => {
+    const h = (_e: unknown, data: { requestId: string; toolName: string; args: Record<string, unknown> }) => cb(data)
+    ipcRenderer.on('agent:confirmationRequest', h)
+    return () => ipcRenderer.removeListener('agent:confirmationRequest', h)
+  },
+  respondAgentConfirmation: (requestId: string, approved: boolean) => ipcRenderer.invoke('agent:confirmationResponse', requestId, approved),
+  onAgentToolOutput: (cb: (data: { toolName: string; chunk: string; stream: 'stdout' | 'stderr' }) => void) => {
+    const h = (_e: unknown, data: { toolName: string; chunk: string; stream: 'stdout' | 'stderr' }) => cb(data)
+    ipcRenderer.on('agent:toolOutput', h)
+    return () => ipcRenderer.removeListener('agent:toolOutput', h)
+  }
+} satisfies IUMANAPI)

@@ -1,9 +1,9 @@
 {
-  "name": "localgravity",
+  "name": "iuman",
   "version": "0.1.0",
-  "description": "IDE agentico 100% locale in stile Google Antigravity",
+  "description": "Local-first agentic IDE with adaptive model routing",
   "main": "./out/main/index.js",
-  "author": "LocalGravity Team",
+  "author": "IUMAN Team",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -53,8 +53,8 @@
     "vite": "^5.4.11"
   },
   "build": {
-    "appId": "com.localgravity.app",
-    "productName": "LocalGravity",
+    "appId": "com.iuman.app",
+    "productName": "IUMAN",
     "directories": {
       "output": "dist"
     },

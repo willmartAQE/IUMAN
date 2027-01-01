@@ -3,6 +3,8 @@
  * Supporta Magnitude, vllm-metal, Strata, Ollama e qualsiasi server OpenAI-compatible.
  */
 
+export type RoutingMode = 'auto' | 'speed' | 'quality' | 'fixed'
+
 export interface EngineConfig {
   baseUrl: string      // es. "http://127.0.0.1"
   port: number         // es. 8080
@@ -12,6 +14,14 @@ export interface EngineConfig {
   temperature?: number  // 0.0 - 2.0, default 0.7
   topP?: number        // 0.0 - 1.0, default 0.9
   systemPrompt?: string // Custom system prompt
+  routingMode?: RoutingMode
+}
+
+export interface ChatRequestOptions {
+  systemPrompt?: string
+  temperature?: number
+  topP?: number
+  maxTokens?: number
 }
 
 export interface EngineStatus {
@@ -59,7 +69,15 @@ export interface ChatCompletionChunk {
  */
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant' | 'tool'
-  content: string
+  content: string | null
   name?: string
   tool_call_id?: string
+  tool_calls?: Array<{
+    id: string
+    type: 'function'
+    function: {
+      name: string
+      arguments: string
+    }
+  }>
 }

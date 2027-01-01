@@ -12,7 +12,7 @@ export function useEngineStatus(): void {
     let pollInterval: NodeJS.Timeout | null = null
 
     // Carica le settings iniziali
-    window.localgravity.getSettings().then((settings) => {
+    window.iuman.getSettings().then((settings) => {
       if (mounted) {
         setSettings(settings)
       }
@@ -21,7 +21,7 @@ export function useEngineStatus(): void {
     // Carica lo stato iniziale
     const fetchStatus = async (): Promise<void> => {
       try {
-        const status = await window.localgravity.getEngineStatus()
+        const status = await window.iuman.getEngineStatus()
         if (mounted) {
           setEngineStatus(status)
         }

@@ -49,7 +49,7 @@ export function ModelsModal({ isOpen, onClose }: ModelsModalProps): JSX.Element 
   }, [isOpen])
 
   useEffect(() => {
-    const unsub = window.localgravity.onDownloadProgress((progress) => {
+    const unsub = window.iuman.onDownloadProgress((progress) => {
       setDownloadProgress(progress)
       if (progress.status === 'complete' || progress.status === 'error') {
         setDownloading(null)
@@ -60,17 +60,17 @@ export function ModelsModal({ isOpen, onClose }: ModelsModalProps): JSX.Element 
   }, [])
 
   const loadPopularModels = async () => {
-    const models = await window.localgravity.getPopularModels()
+    const models = await window.iuman.getPopularModels()
     setPopularModels(models)
   }
 
   const loadDownloadedModels = async () => {
-    const models = await window.localgravity.listDownloadedModels()
+    const models = await window.iuman.listDownloadedModels()
     setDownloadedModels(models)
   }
 
   const detectBackends = async () => {
-    const detected = await window.localgravity.detectBackends()
+    const detected = await window.iuman.detectBackends()
     setBackends(detected)
     const available = detected.find(b => b.available)
     if (available) {
@@ -90,27 +90,27 @@ export function ModelsModal({ isOpen, onClose }: ModelsModalProps): JSX.Element 
       status: 'downloading'
     })
 
-    const result = await window.localgravity.downloadModel(model.url, model.name)
+    const result = await window.iuman.downloadModel(model.url, model.name)
     if (!result.success) {
       console.error('Download failed:', result.error)
     }
   }, [])
 
   const handleCancelDownload = useCallback(async () => {
-    await window.localgravity.cancelDownload()
+    await window.iuman.cancelDownload()
     setDownloading(null)
     setDownloadProgress(null)
   }, [])
 
   const handleDeleteModel = useCallback(async (name: string) => {
-    if (confirm(`Eliminare il modello "${name}"?`)) {
-      await window.localgravity.deleteModel(name)
+    if (confirm(`Delete model "${name}"?`)) {
+      await window.iuman.deleteModel(name)
       loadDownloadedModels()
     }
   }, [])
 
   const handleSelectLocal = useCallback(async () => {
-    const result = await window.localgravity.selectLocalModel()
+    const result = await window.iuman.selectLocalModel()
     if (!result.canceled && result.path) {
       loadDownloadedModels()
     }
@@ -130,13 +130,13 @@ export function ModelsModal({ isOpen, onClose }: ModelsModalProps): JSX.Element 
       <div className="bg-lg-surface border border-lg-border rounded-xl w-full max-w-3xl max-h-[80vh] flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-lg-border">
-          <h2 className="text-lg font-semibold text-lg-text">Gestione Modelli</h2>
+          <h2 className="text-lg font-semibold text-lg-text">Model Manager</h2>
           <button onClick={onClose} className="text-lg-text-dim hover:text-lg-text text-xl">×</button>
         </div>
 
         {/* Backend Selection */}
         <div className="px-4 py-3 border-b border-lg-border bg-lg-bg">
-          <label className="text-xs text-lg-text-dim mb-2 block">Backend Attivo</label>
+          <label className="text-xs text-lg-text-dim mb-2 block">Active Backend</label>
           <div className="flex gap-2">
             {backends.map((backend) => (
               <button
@@ -152,7 +152,7 @@ export function ModelsModal({ isOpen, onClose }: ModelsModalProps): JSX.Element 
                 }`}
               >
                 {backend.name}
-                {!backend.available && ' (non disponibile)'}
+                {!backend.available && ' (unavailable)'}
               </button>
             ))}
           </div>
@@ -164,7 +164,7 @@ export function ModelsModal({ isOpen, onClose }: ModelsModalProps): JSX.Element 
             onClick={() => setActiveTab('popular')}
             className={`px-4 py-2 text-sm ${activeTab === 'popular' ? 'text-lg-accent border-b-2 border-lg-accent' : 'text-lg-text-dim'}`}
           >
-            Modelli Popolari
+            Popular Models
           </button>
           <button
             onClick={() => setActiveTab('url')}
@@ -176,13 +176,13 @@ export function ModelsModal({ isOpen, onClose }: ModelsModalProps): JSX.Element 
             onClick={() => setActiveTab('downloaded')}
             className={`px-4 py-2 text-sm ${activeTab === 'downloaded' ? 'text-lg-accent border-b-2 border-lg-accent' : 'text-lg-text-dim'}`}
           >
-            Scaricati ({downloadedModels.length})
+            Downloaded ({downloadedModels.length})
           </button>
           <button
             onClick={() => setActiveTab('local')}
             className={`px-4 py-2 text-sm ${activeTab === 'local' ? 'text-lg-accent border-b-2 border-lg-accent' : 'text-lg-text-dim'}`}
           >
-            File Locale
+            Local File
           </button>
         </div>
 
@@ -194,7 +194,7 @@ export function ModelsModal({ isOpen, onClose }: ModelsModalProps): JSX.Element 
               <div className="flex items-center justify-between mb-2">
                 <span className="text-sm text-lg-text">Download: {downloading}</span>
                 <button onClick={handleCancelDownload} className="text-xs text-lg-error hover:underline">
-                  Annulla
+                  Cancel
                 </button>
               </div>
               <div className="w-full bg-lg-bg rounded-full h-2">
@@ -223,7 +223,7 @@ export function ModelsModal({ isOpen, onClose }: ModelsModalProps): JSX.Element 
                     disabled={!!downloading}
                     className="px-3 py-1.5 bg-lg-accent hover:bg-lg-accent-hover text-white text-xs rounded-lg disabled:opacity-50"
                   >
-                    {downloading === model.name ? 'Download...' : 'Scarica'}
+                    {downloading === model.name ? 'Download...' : 'Download'}
                   </button>
                 </div>
               ))}
@@ -239,20 +239,20 @@ export function ModelsModal({ isOpen, onClose }: ModelsModalProps): JSX.Element 
                   type="text"
                   value={customUrl}
                   onChange={(e) => setCustomUrl(e.target.value)}
-                  placeholder="https://huggingface.co/utente/modello-gguf/resolve/main/modello.gguf"
+                  placeholder="https://huggingface.co/user/model-gguf/resolve/main/model.gguf"
                   className="w-full px-3 py-2 bg-lg-bg border border-lg-border rounded-lg text-sm text-lg-text placeholder-lg-text-dim focus:outline-none focus:border-lg-accent"
                 />
                 <p className="text-xs text-lg-text-dim mt-1">
-                  Inserisci il link diretto al file .gguf da HuggingFace
+                  Enter a direct Hugging Face .gguf file URL
                 </p>
               </div>
               <div>
-                <label className="text-xs text-lg-text-dim mb-1 block">Nome Modello</label>
+                <label className="text-xs text-lg-text-dim mb-1 block">Model Name</label>
                 <input
                   type="text"
                   value={customName}
                   onChange={(e) => setCustomName(e.target.value)}
-                  placeholder="mio-modello"
+                  placeholder="my-model"
                   className="w-full px-3 py-2 bg-lg-bg border border-lg-border rounded-lg text-sm text-lg-text placeholder-lg-text-dim focus:outline-none focus:border-lg-accent"
                 />
               </div>
@@ -267,11 +267,11 @@ export function ModelsModal({ isOpen, onClose }: ModelsModalProps): JSX.Element 
                 disabled={!customUrl || !customName || !!downloading}
                 className="w-full px-4 py-2 bg-lg-accent hover:bg-lg-accent-hover text-white text-sm rounded-lg disabled:opacity-50"
               >
-                {downloading ? 'Download in corso...' : 'Scarica Modello'}
+                {downloading ? 'Downloading...' : 'Download Model'}
               </button>
               
               <div className="pt-4 border-t border-lg-border">
-                <p className="text-xs text-lg-text-dim mb-2">Esempi di URL validi:</p>
+                <p className="text-xs text-lg-text-dim mb-2">Valid URL examples:</p>
                 <div className="space-y-1 text-xs text-lg-text-dim font-mono bg-lg-bg p-2 rounded">
                   <div>https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf</div>
                   <div>https://huggingface.co/maziyarpanahi/Llama-3-8B-Instruct-GGUF/resolve/main/Llama-3-8B-Instruct.Q4_K_M.gguf</div>
@@ -285,7 +285,7 @@ export function ModelsModal({ isOpen, onClose }: ModelsModalProps): JSX.Element 
             <div className="space-y-2">
               {downloadedModels.length === 0 ? (
                 <div className="text-center py-8 text-lg-text-dim text-sm">
-                  Nessun modello scaricato
+                  No downloaded models
                 </div>
               ) : (
                 downloadedModels.map((model) => (
@@ -298,7 +298,7 @@ export function ModelsModal({ isOpen, onClose }: ModelsModalProps): JSX.Element 
                       onClick={() => handleDeleteModel(model.name)}
                       className="px-3 py-1.5 bg-lg-error/20 hover:bg-lg-error/30 text-lg-error text-xs rounded-lg"
                     >
-                      Elimina
+                      Delete
                     </button>
                   </div>
                 ))
@@ -311,16 +311,16 @@ export function ModelsModal({ isOpen, onClose }: ModelsModalProps): JSX.Element 
             <div className="text-center py-8">
               <div className="text-4xl mb-4">📁</div>
               <p className="text-sm text-lg-text-dim mb-4">
-                Seleziona un file GGUF dal tuo computer
+                Select a GGUF file from your computer
               </p>
               <button
                 onClick={handleSelectLocal}
                 className="px-4 py-2 bg-lg-accent hover:bg-lg-accent-hover text-white text-sm rounded-lg"
               >
-                Scegli File GGUF
+                Choose GGUF File
               </button>
               <p className="text-xs text-lg-text-dim mt-4">
-                I file selezionati verranno copiati nella cartella modelli
+                Selected files will be copied to the models folder
               </p>
             </div>
           )}
@@ -329,7 +329,7 @@ export function ModelsModal({ isOpen, onClose }: ModelsModalProps): JSX.Element 
         {/* Footer */}
         <div className="px-4 py-3 border-t border-lg-border bg-lg-bg">
           <div className="text-xs text-lg-text-dim">
-            💡 I modelli vengono salvati in: <code className="text-lg-accent">~/.localgravity/models/</code>
+            💡 Models are stored in: <code className="text-lg-accent">~/.iuman/models/</code>
           </div>
         </div>
       </div>

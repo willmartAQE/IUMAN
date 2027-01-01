@@ -2,8 +2,8 @@ import * as monaco from 'monaco-editor'
 
 // Configura Monaco con tema personalizzato
 export function configureMonaco(): void {
-  // Definisci il tema LocalGravity
-  monaco.editor.defineTheme('localgravity-dark', {
+  // Definisci il tema IUMAN
+  monaco.editor.defineTheme('iuman-dark', {
     base: 'vs-dark',
     inherit: true,
     rules: [

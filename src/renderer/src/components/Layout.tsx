@@ -15,13 +15,15 @@ export function Layout(): JSX.Element {
   const leftPanel = useResizable({
     initialWidth: 280,
     minWidth: 200,
-    maxWidth: 500
+    maxWidth: 500,
+    storageKey: 'iuman-left-panel-width'
   })
 
   const rightPanel = useResizable({
     initialWidth: 360,
     minWidth: 280,
-    maxWidth: 600
+    maxWidth: 600,
+    storageKey: 'iuman-right-panel-width'
   })
 
   return (

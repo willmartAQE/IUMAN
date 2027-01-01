@@ -1,11 +1,12 @@
 import { useState, useRef, useEffect } from 'react'
+import { useAppStore } from '../../store'
 
 /**
  * Pannello Browser: navigazione web con webview nativa Electron
  */
 export function BrowserPanel(): JSX.Element {
-  const [url, setUrl] = useState('')
-  const [currentUrl, setCurrentUrl] = useState('')
+  const { browserUrl: currentUrl, setBrowserUrl: setCurrentUrl } = useAppStore()
+  const [url, setUrl] = useState(currentUrl)
   const [isLoading, setIsLoading] = useState(false)
   const [pageTitle, setPageTitle] = useState('')
   const webviewRef = useRef<Electron.WebviewTag | null>(null)
@@ -69,7 +70,7 @@ export function BrowserPanel(): JSX.Element {
 
   const openInExternal = async (): Promise<void> => {
     if (currentUrl) {
-      await window.localgravity.openExternal(currentUrl)
+      await window.iuman.openExternal(currentUrl)
     }
   }
 
@@ -80,21 +81,21 @@ export function BrowserPanel(): JSX.Element {
         <button 
           onClick={handleBack}
           className="text-lg-text-dim hover:text-lg-text px-2 py-1 rounded hover:bg-lg-bg"
-          title="Indietro"
+          title="Back"
         >
           ←
         </button>
         <button 
           onClick={handleForward}
           className="text-lg-text-dim hover:text-lg-text px-2 py-1 rounded hover:bg-lg-bg"
-          title="Avanti"
+          title="Forward"
         >
           →
         </button>
         <button 
           onClick={handleReload}
           className="text-lg-text-dim hover:text-lg-text px-2 py-1 rounded hover:bg-lg-bg"
-          title="Ricarica"
+          title="Reload"
         >
           ↻
         </button>
@@ -103,14 +104,14 @@ export function BrowserPanel(): JSX.Element {
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && handleNavigate()}
-          placeholder="Cerca o inserisci URL..."
+          placeholder="Search or enter a URL..."
           className="flex-1 px-3 py-1.5 bg-lg-bg border border-lg-border rounded-lg text-sm text-lg-text placeholder-lg-text-dim focus:outline-none focus:border-lg-accent"
         />
         <button 
           onClick={handleNavigate}
           className="px-3 py-1.5 bg-lg-accent text-white text-sm rounded-lg hover:bg-lg-accent-hover"
         >
-          Vai
+          Go
         </button>
       </div>
 
@@ -128,14 +129,14 @@ export function BrowserPanel(): JSX.Element {
             src={currentUrl}
             className="w-full h-full"
             style={{ border: 'none' }}
-            allowpopups=""
+            allowpopups
           />
         ) : (
           <div className="flex flex-col items-center justify-center h-full text-center px-8 bg-lg-bg">
             <div className="text-6xl mb-6">🌐</div>
-            <h3 className="text-lg font-medium text-lg-text mb-2">Modalità Browser</h3>
+            <h3 className="text-lg font-medium text-lg-text mb-2">Browser Mode</h3>
             <p className="text-sm text-lg-text-dim max-w-md mb-6">
-              Naviga sul web direttamente nell'app. Inserisci un URL per iniziare.
+              Browse the web directly in the app. Enter a URL to get started.
             </p>
             <div className="flex flex-col gap-2 text-sm">
               <button 
@@ -165,7 +166,7 @@ export function BrowserPanel(): JSX.Element {
             onClick={openInExternal}
             className="text-lg-accent hover:underline flex-shrink-0"
           >
-            Apri nel browser →
+            Open in browser →
           </button>
         </div>
       )}

@@ -15,16 +15,31 @@ interface FileItem {
 export function PanelLeft(): JSX.Element {
   const { workspacePath, setWorkspacePath, fileTreeVersion } = useAppStore()
   const [files, setFiles] = useState<FileItem[]>([])
-  const [expandedDirs, setExpandedDirs] = useState<Set<string>>(new Set())
+  const [expandedDirs, setExpandedDirs] = useState<Set<string>>(() => {
+    try {
+      return new Set<string>(JSON.parse(localStorage.getItem('iuman-expanded-dirs') || '[]') as string[])
+    } catch {
+      return new Set<string>()
+    }
+  })
   const [loading, setLoading] = useState(false)
-  const [selectedFile, setSelectedFile] = useState<string | null>(null)
+  const [selectedFile, setSelectedFile] = useState<string | null>(() => localStorage.getItem('iuman-selected-file'))
+
+  useEffect(() => {
+    localStorage.setItem('iuman-expanded-dirs', JSON.stringify(Array.from(expandedDirs)))
+  }, [expandedDirs])
+
+  useEffect(() => {
+    if (selectedFile) localStorage.setItem('iuman-selected-file', selectedFile)
+    else localStorage.removeItem('iuman-selected-file')
+  }, [selectedFile])
 
   // Carica contenuto directory
   const loadDirectory = useCallback(async (path: string = '.'): Promise<void> => {
     if (!workspacePath) return
     setLoading(true)
     try {
-      const result = await window.localgravity.listDirectory(path)
+      const result = await window.iuman.listDirectory(path)
       if (result.success && result.data) {
         setFiles(result.data)
       }
@@ -42,9 +57,10 @@ export function PanelLeft(): JSX.Element {
   }, [workspacePath, loadDirectory, fileTreeVersion])
 
   const handleOpenWorkspace = async (): Promise<void> => {
-    const result = await window.localgravity.openWorkspace()
+    const result = await window.iuman.openWorkspace()
     if (!result.canceled && result.path) {
       setWorkspacePath(result.path)
+      // Il workspace è già impostato nel toolsManager dall'IPC handler
     }
   }
 
@@ -61,7 +77,7 @@ export function PanelLeft(): JSX.Element {
   const handleFileClick = async (file: FileItem): Promise<void> => {
     setSelectedFile(file.path)
     if (file.type === 'file') {
-      const result = await window.localgravity.readFile(file.path)
+      const result = await window.iuman.readFile(file.path)
       if (result.success && result.data) {
         useAppStore.getState().openFile({
           path: file.path,
@@ -84,8 +100,8 @@ export function PanelLeft(): JSX.Element {
     <div className="flex flex-col h-full bg-lg-surface border-r border-lg-border">
       {/* Header */}
       <div className="flex items-center justify-between px-3 py-2 border-b border-lg-border">
-        <h2 className="text-xs font-semibold text-lg-text-dim uppercase tracking-wider">Esplora</h2>
-        <button onClick={handleOpenWorkspace} className="text-xs text-lg-accent hover:text-lg-accent-hover" title="Apri cartella">📂</button>
+        <h2 className="text-xs font-semibold text-lg-text-dim uppercase tracking-wider">Explorer</h2>
+        <button onClick={handleOpenWorkspace} className="text-xs text-lg-accent hover:text-lg-accent-hover" title="Open folder">📂</button>
       </div>
 
       {/* Workspace path */}
@@ -103,7 +119,7 @@ export function PanelLeft(): JSX.Element {
           <WelcomePanel onOpen={handleOpenWorkspace} />
         ) : loading ? (
           <div className="flex items-center justify-center h-full">
-            <span className="text-sm text-lg-text-dim">Caricamento...</span>
+            <span className="text-sm text-lg-text-dim">Loading...</span>
           </div>
         ) : (
           <div className="py-1">
@@ -112,8 +128,8 @@ export function PanelLeft(): JSX.Element {
                 key={file.path}
                 file={file}
                 depth={0}
-                expanded={expandedDirs.has(file.path)}
-                selected={selectedFile === file.path}
+                expandedDirs={expandedDirs}
+                selectedFile={selectedFile}
                 onToggle={handleToggleDir}
                 onClick={handleFileClick}
                 workspacePath={workspacePath}
@@ -132,27 +148,43 @@ export function PanelLeft(): JSX.Element {
 function FileTreeItem({
   file,
   depth,
-  expanded,
-  selected,
+  expandedDirs,
+  selectedFile,
   onToggle,
   onClick,
   workspacePath
 }: {
   file: FileItem
   depth: number
-  expanded: boolean
-  selected: boolean
+  expandedDirs: Set<string>
+  selectedFile: string | null
   onToggle: (path: string) => void
   onClick: (file: FileItem) => void
   workspacePath: string
 }): JSX.Element {
   const [children, setChildren] = useState<FileItem[]>([])
   const [loaded, setLoaded] = useState(false)
+  const expanded = expandedDirs.has(file.path)
+  const selected = selectedFile === file.path
+
+  // Quando la sessione viene ripristinata, ricarica automaticamente i
+  // figli delle directory che erano espanse prima della chiusura.
+  useEffect(() => {
+    if (file.type !== 'directory' || !expanded || loaded) return
+    let active = true
+    window.iuman.listDirectory(file.path).then(result => {
+      if (active && result.success && result.data) {
+        setChildren(result.data)
+        setLoaded(true)
+      }
+    })
+    return () => { active = false }
+  }, [expanded, file.path, file.type, loaded])
 
   const handleClick = async (): Promise<void> => {
     if (file.type === 'directory') {
       if (!loaded) {
-        const result = await window.localgravity.listDirectory(file.path)
+        const result = await window.iuman.listDirectory(file.path)
         if (result.success && result.data) {
           setChildren(result.data)
           setLoaded(true)
@@ -183,8 +215,8 @@ function FileTreeItem({
           key={child.path}
           file={child}
           depth={depth + 1}
-          expanded={false}
-          selected={selected}
+          expandedDirs={expandedDirs}
+          selectedFile={selectedFile}
           onToggle={onToggle}
           onClick={onClick}
           workspacePath={workspacePath}
@@ -210,9 +242,9 @@ function WelcomePanel({ onOpen }: { onOpen: () => void }): JSX.Element {
   return (
     <div className="flex flex-col items-center justify-center h-full px-4 text-center animate-fade-in">
       <div className="text-4xl mb-4">🪐</div>
-      <h3 className="text-sm font-semibold text-lg-text mb-2">Benvenuto in LocalGravity</h3>
-      <p className="text-xs text-lg-text-dim mb-4">Apri una cartella per iniziare.</p>
-      <button onClick={onOpen} className="px-4 py-2 bg-lg-accent hover:bg-lg-accent-hover text-white text-xs font-medium rounded-lg">Apri cartella workspace</button>
+      <h3 className="text-sm font-semibold text-lg-text mb-2">Welcome to IUMAN</h3>
+      <p className="text-xs text-lg-text-dim mb-4">Open a folder to get started.</p>
+      <button onClick={onOpen} className="px-4 py-2 bg-lg-accent hover:bg-lg-accent-hover text-white text-xs font-medium rounded-lg">Open workspace folder</button>
     </div>
   )
 }

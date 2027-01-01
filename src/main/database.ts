@@ -1,6 +1,6 @@
 import { join } from 'path'
 import { app } from 'electron'
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs'
+import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync } from 'fs'
 import type { EngineConfig } from './engine/types'
 
 interface DatabaseData {
@@ -42,7 +42,8 @@ const DEFAULT_SETTINGS: EngineConfig = {
   maxTokens: 4096,
   temperature: 0.7,
   topP: 0.9,
-  systemPrompt: ''
+  systemPrompt: '',
+  routingMode: 'auto'
 }
 
 // Database vuoto di default
@@ -63,7 +64,7 @@ function loadDatabase(): DatabaseData {
       return JSON.parse(content)
     }
   } catch (error) {
-    console.error('[Database] Errore caricamento:', error)
+    console.error('[Database] Load error:', error)
   }
   return { ...DEFAULT_DATA }
 }
@@ -79,7 +80,7 @@ function saveDatabase(): void {
     }
     writeFileSync(dbPath, JSON.stringify(data, null, 2), 'utf-8')
   } catch (error) {
-    console.error('[Database] Errore salvataggio:', error)
+    console.error('[Database] Save error:', error)
   }
 }
 
@@ -87,7 +88,12 @@ function saveDatabase(): void {
  * Inizializza il database.
  */
 export function initDatabase(): void {
-  dbPath = join(app.getPath('userData'), 'localgravity.json')
+  const userData = app.getPath('userData')
+  const legacyPath = join(userData, 'localgravity.json')
+  dbPath = join(userData, 'iuman.json')
+  if (!existsSync(dbPath) && existsSync(legacyPath)) {
+    renameSync(legacyPath, dbPath)
+  }
   data = loadDatabase()
 
   // Inserisci settings di default se non esistono
@@ -105,7 +111,12 @@ export function initDatabase(): void {
 export function getSettings(): EngineConfig {
   const settings = data.settings.engineConfig
   if (settings) {
-    return settings as EngineConfig
+    const config = settings as EngineConfig
+    if (config.systemPrompt === 'Sei un esperto programmatore. Fornisci codice pulito, commentato e seguendo le best practice. Rispondi in italiano.') {
+      config.systemPrompt = 'You are an expert software engineer. Produce clean, maintainable code and follow best practices. Reply in English.'
+      saveDatabase()
+    }
+    return config
   }
   return DEFAULT_SETTINGS
 }
@@ -142,7 +153,7 @@ export interface MessageData {
 export function getConversations(): ConversationData[] {
   return data.chatSessions.map(session => ({
     id: session.id,
-    title: session.title || 'Nuova chat',
+    title: session.title === 'Nuova chat' ? 'New chat' : (session.title || 'New chat'),
     createdAt: session.createdAt,
     updatedAt: session.updatedAt
   }))
@@ -151,7 +162,7 @@ export function getConversations(): ConversationData[] {
 /**
  * Crea una nuova conversazione.
  */
-export function createConversation(id: string, title: string = 'Nuova chat'): ConversationData {
+export function createConversation(id: string, title: string = 'New chat'): ConversationData {
   const now = Date.now()
   const conversation: ConversationData = {
     id,
@@ -190,6 +201,18 @@ export function updateConversationTitle(id: string, title: string): void {
 export function deleteConversation(id: string): void {
   data.chatSessions = data.chatSessions.filter(s => s.id !== id)
   data.messages = data.messages.filter(m => m.sessionId !== id)
+  saveDatabase()
+}
+
+/**
+ * Elimina tutti i messaggi di una conversazione, mantenendo la conversazione.
+ */
+export function clearConversationMessages(conversationId: string): void {
+  data.messages = data.messages.filter(m => m.sessionId !== conversationId)
+  const session = data.chatSessions.find(s => s.id === conversationId)
+  if (session) {
+    session.updatedAt = Date.now()
+  }
   saveDatabase()
 }
 

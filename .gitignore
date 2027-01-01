@@ -4,5 +4,9 @@ dist/
 *.db
 .DS_Store
 .next/
-build/
+build/*
+!build/icon.icns
+!build/icon.png
+!build/entitlements.mac.plist
+engine/target/
 *.log

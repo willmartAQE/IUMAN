@@ -28,13 +28,13 @@ export class ErrorBoundary extends Component<Props, State> {
       return (
         <div className="flex items-center justify-center h-screen bg-lg-bg text-lg-text p-4">
           <div className="text-center">
-            <h1 className="text-xl font-bold mb-2">Qualcosa è andato storto</h1>
+            <h1 className="text-xl font-bold mb-2">Something went wrong</h1>
             <p className="text-sm text-lg-text-dim mb-4">{this.state.error?.message}</p>
             <button
               onClick={() => window.location.reload()}
               className="px-4 py-2 bg-lg-accent text-white rounded-lg text-sm"
             >
-              Ricarica
+              Reload
             </button>
           </div>
         </div>

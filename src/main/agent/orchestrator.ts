@@ -6,6 +6,7 @@
 import { engineManager } from '../engine'
 import { toolsManager } from '../tools'
 import { modelRouter } from '../routing/modelRouter'
+import { checkpointManager } from '../checkpoints/manager'
 import type { ChatMessage } from '../engine/types'
 
 interface AgentConfig {
@@ -47,6 +48,7 @@ class AgentOrchestrator {
     config: { requireConfirmation: true }
   }
   private abortController: AbortController | null = null
+  private activeCheckpointId: string | null = null
 
   /**
    * Configura il comportamento dell'agente.
@@ -97,12 +99,24 @@ class AgentOrchestrator {
       content: item.content
     }))
 
+    const workspace = toolsManager.getWorkspace()
+    const taskLabel = [...history].reverse().find(message => message.role === 'user')?.content || 'IUMAN agent task'
+    this.activeCheckpointId = workspace
+      ? await checkpointManager.begin(workspace, taskLabel)
+      : null
+
     try {
       await this.runLoop(editorContext, onToken, onComplete, onError, onToolCall, onToolResult, onConfirmationRequest, onToolOutput, onMetrics)
     } catch (error) {
       if ((error as Error).name === 'AbortError') onError('Task stopped by the user')
       else onError((error as Error).message)
     } finally {
+      if (this.activeCheckpointId) {
+        await checkpointManager.finalize(this.activeCheckpointId).catch(error => {
+          console.error('[Checkpoint] Unable to finalize:', error)
+        })
+      }
+      this.activeCheckpointId = null
       this.state.isRunning = false
       this.abortController = null
     }
@@ -240,7 +254,11 @@ class AgentOrchestrator {
             }
           }
 
-          // Esegui il tool (per run_command, stream dell'output live)
+          if (toolName === 'write_file' && this.activeCheckpointId && typeof args.path === 'string') {
+            await checkpointManager.captureFile(this.activeCheckpointId, args.path)
+          }
+
+          // Execute the tool (run_command streams output live).
           const result = await this.executeTool(toolName, args, onToolOutput)
           console.log('[Agent] Tool result:', toolName, JSON.stringify(result))
           onToolResult(toolName, result as Record<string, unknown>)
@@ -1147,10 +1165,14 @@ export default App` }
       }
 
       for (const file of template) {
-        const result = await toolsManager.writeFile(file.path, file.content)
-        if (result.success) {
-          files.push(file.path)
+        if (this.activeCheckpointId) {
+          await checkpointManager.captureFile(this.activeCheckpointId, file.path)
         }
+        const result = await toolsManager.writeFile(file.path, file.content)
+        if (!result.success) {
+          throw new Error(result.error || `Unable to create ${file.path}`)
+        }
+        files.push(file.path)
       }
 
       return {

@@ -27,6 +27,9 @@ export interface IUMANAPI {
   readFile: (path: string) => Promise<{ success: boolean; data?: { path: string; content: string }; error?: string }>
   writeFile: (path: string, content: string) => Promise<{ success: boolean; data?: { path: string; size: number }; error?: string }>
   searchCode: (query: string, path?: string) => Promise<{ success: boolean; data?: SearchResult[]; error?: string }>
+  applyFileChanges: (request: { label?: string; changes: Array<{ path: string; content: string }> }) => Promise<{ success: boolean; checkpointId?: string; files: string[]; error?: string }>
+  getLatestCheckpoint: () => Promise<{ checkpoint: { id: string; label: string; createdAt: number; fileCount: number } | null }>
+  undoLastCheckpoint: () => Promise<{ success: boolean; files: string[]; error?: string }>
   // Shell
   runCommand: (command: string, timeout?: number) => Promise<{ success: boolean; data?: { stdout: string; stderr: string }; error?: string }>
   openExternal: (url: string) => Promise<{ success: boolean }>
@@ -217,6 +220,9 @@ contextBridge.exposeInMainWorld('iuman', {
   readFile: (path: string) => ipcRenderer.invoke('fs:readFile', path),
   writeFile: (path: string, content: string) => ipcRenderer.invoke('fs:writeFile', path, content),
   searchCode: (query: string, path?: string) => ipcRenderer.invoke('fs:searchCode', query, path),
+  applyFileChanges: (request: { label?: string; changes: Array<{ path: string; content: string }> }) => ipcRenderer.invoke('files:applyChanges', request),
+  getLatestCheckpoint: () => ipcRenderer.invoke('checkpoints:latest'),
+  undoLastCheckpoint: () => ipcRenderer.invoke('checkpoints:undoLast'),
   
   // Shell
   runCommand: (cmd: string, timeout?: number) => ipcRenderer.invoke('shell:runCommand', cmd, timeout),

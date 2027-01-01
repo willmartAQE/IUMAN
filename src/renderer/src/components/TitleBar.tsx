@@ -7,13 +7,67 @@ const appLogoUrl = new URL('../../../../build/icon.png', import.meta.url).href
  * Include: spazio per traffic light, switcher modalità, stato engine.
  */
 export function TitleBar(): JSX.Element {
-  const { mode, setMode, engineStatus, tokensPerSecond, generationStatus, setSettingsModalOpen } = useAppStore()
+  const {
+    mode,
+    setMode,
+    engineStatus,
+    tokensPerSecond,
+    generationStatus,
+    workspacePath,
+    openFiles,
+    refreshFileTree,
+    updateFileContent,
+    markFileDirty,
+    closeFile,
+    showToast,
+    setSettingsModalOpen
+  } = useAppStore()
 
   const modes: { key: typeof mode; label: string; icon: string }[] = [
     { key: 'coding', label: 'Coding', icon: '⌨️' },
     { key: 'browser', label: 'Browser', icon: '🌐' },
     { key: 'writing', label: 'Writing', icon: '✍️' }
   ]
+
+  const handleUndo = async (): Promise<void> => {
+    if (!workspacePath) {
+      showToast('Open a workspace before using Undo.', 'warning')
+      return
+    }
+    try {
+      const latest = await window.iuman.getLatestCheckpoint()
+      if (!latest.checkpoint) {
+        showToast('No checkpoint is available for this workspace.', 'warning')
+        return
+      }
+      const confirmed = window.confirm(
+        `Undo the last IUMAN change?\n\n${latest.checkpoint.label}\n${latest.checkpoint.fileCount} file${latest.checkpoint.fileCount === 1 ? '' : 's'}`
+      )
+      if (!confirmed) return
+
+      const result = await window.iuman.undoLastCheckpoint()
+      if (!result.success) {
+        showToast(result.error || 'Unable to restore checkpoint.', 'error')
+        return
+      }
+
+      for (const path of result.files) {
+        const restored = await window.iuman.readFile(path)
+        if (restored.success && restored.data) {
+          if (openFiles.some(file => file.path === path)) {
+            updateFileContent(path, restored.data.content)
+            markFileDirty(path, false)
+          }
+        } else if (openFiles.some(file => file.path === path)) {
+          closeFile(path)
+        }
+      }
+      refreshFileTree()
+      showToast(`Restored ${result.files.length} file${result.files.length === 1 ? '' : 's'} from checkpoint.`, 'success')
+    } catch (error) {
+      showToast((error as Error).message || 'Unable to restore checkpoint.', 'error')
+    }
+  }
 
   return (
     <div className="titlebar-drag flex items-center h-11 bg-lg-surface border-b border-lg-border px-4 select-none flex-shrink-0">
@@ -83,7 +137,17 @@ export function TitleBar(): JSX.Element {
           )}
         </div>
 
-        {/* Pulsante Settings */}
+        <button
+          onClick={() => void handleUndo()}
+          disabled={!workspacePath}
+          className="flex items-center gap-1 text-[11px] text-lg-text-dim hover:text-lg-text transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          title="Undo last IUMAN change"
+        >
+          <span className="text-sm">↶</span>
+          <span>Undo</span>
+        </button>
+
+        {/* Settings */}
         <button
           onClick={() => setSettingsModalOpen(true)}
           className="text-lg-text-dim hover:text-lg-text transition-colors"

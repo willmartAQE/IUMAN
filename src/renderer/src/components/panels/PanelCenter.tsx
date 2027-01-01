@@ -3,6 +3,7 @@ import { CodeEditor } from '../editor/CodeEditor'
 import { BrowserPanel } from './BrowserPanel'
 import { WritingPanel } from './WritingPanel'
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { buildDiff } from '../../utils/diff'
 
 /**
  * Pannello centrale: cambia contenuto in base alla modalità
@@ -141,6 +142,7 @@ function ChatPanel({ activeFile }: { activeFile?: { path: string; name: string; 
   const [showSidebar, setShowSidebar] = useState(() => localStorage.getItem('iuman-chat-sidebar') === 'open')
   const [toolCalls, setToolCalls] = useState<Array<{ name: string; args: Record<string, unknown>; status: 'pending' | 'running' | 'done' | 'error'; result?: unknown; output?: string }>>([])
   const [pendingConfirmation, setPendingConfirmation] = useState<{ requestId: string; toolName: string; args: Record<string, unknown> } | null>(null)
+  const [pendingGeneratedChanges, setPendingGeneratedChanges] = useState<Array<{ path: string; content: string; originalContent: string }> | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   // Ref sempre aggiornato sincronicamente: evita che onChatComplete legga
   // un valore "stale" di streamingContent quando chat:token e chat:complete
@@ -191,31 +193,28 @@ function ChatPanel({ activeFile }: { activeFile?: { path: string; name: string; 
           timestamp: Date.now()
         })
 
-        // Esegui comandi se presenti
         const commands = parseCommands(prev)
         const writableCommands = commands.filter(command =>
           (command.type === 'create_file' || command.type === 'edit_file') && command.path && command.content
-        )
-        const applyGeneratedFiles = writableCommands.length === 0 || window.confirm(
-          `Apply ${writableCommands.length} generated file${writableCommands.length === 1 ? '' : 's'} to the workspace?\n\n${writableCommands.map(command => command.path).join('\n')}`
-        )
+        ) as Array<ParsedCommand & { path: string; content: string }>
 
-        for (const cmd of commands) {
-          if (!applyGeneratedFiles && (cmd.type === 'create_file' || cmd.type === 'edit_file')) continue
-          if (cmd.type === 'create_file' && cmd.path && cmd.content) {
-            const result = await window.iuman.writeFile(cmd.path, cmd.content)
-            if (result.success) {
-              refreshFileTree()
-              // Apri il file appena creato
-              useAppStore.getState().openFile({
-                path: cmd.path,
-                name: cmd.path.split('/').pop() || cmd.path,
-                content: cmd.content,
-                isDirty: false
-              })
+        if (writableCommands.length > 0) {
+          const proposed = (await Promise.all(writableCommands.map(async command => {
+            const original = await window.iuman.readFile(command.path)
+            return {
+              path: command.path,
+              content: command.content,
+              originalContent: original.success && original.data ? original.data.content : ''
             }
-          } else if (cmd.type === 'open_file' && cmd.path) {
-            // Apri un file esistente
+          }))).filter(change => change.content !== change.originalContent)
+          if (proposed.length > 0) {
+            setPendingGeneratedChanges(proposed)
+          }
+        }
+
+        // Read-only open commands can still be applied immediately.
+        for (const cmd of commands) {
+          if (cmd.type === 'open_file' && cmd.path) {
             const result = await window.iuman.readFile(cmd.path)
             if (result.success && result.data) {
               useAppStore.getState().openFile({
@@ -224,17 +223,6 @@ function ChatPanel({ activeFile }: { activeFile?: { path: string; name: string; 
                 content: result.data.content,
                 isDirty: false
               })
-            }
-          } else if (cmd.type === 'edit_file' && cmd.path && cmd.content) {
-            // Modifica un file esistente
-            const result = await window.iuman.writeFile(cmd.path, cmd.content)
-            if (result.success) {
-              refreshFileTree()
-              // Aggiorna il file se è quello attivo
-              if (useAppStore.getState().activeFilePath === cmd.path) {
-                useAppStore.getState().updateFileContent(cmd.path, cmd.content)
-                useAppStore.getState().markFileDirty(cmd.path, false)
-              }
             }
           }
         }
@@ -266,9 +254,18 @@ function ChatPanel({ activeFile }: { activeFile?: { path: string; name: string; 
       }
     })
 
-    // L'agente chiede conferma prima di operazioni critiche (scrittura file, comandi shell)
-    const unsubConfirmation = window.iuman.onAgentConfirmationRequest?.(({ requestId, toolName, args }) => {
-      setPendingConfirmation({ requestId, toolName, args })
+    // The agent requests approval before critical operations. For writes,
+    // load the current file so the dialog can show an actual diff.
+    const unsubConfirmation = window.iuman.onAgentConfirmationRequest?.(async ({ requestId, toolName, args }) => {
+      let enrichedArgs = args
+      if (toolName === 'write_file' && typeof args.path === 'string') {
+        const original = await window.iuman.readFile(args.path)
+        enrichedArgs = {
+          ...args,
+          originalContent: original.success && original.data ? original.data.content : ''
+        }
+      }
+      setPendingConfirmation({ requestId, toolName, args: enrichedArgs })
     })
 
     // Output live di run_command mentre il comando è ancora in esecuzione
@@ -296,6 +293,34 @@ function ChatPanel({ activeFile }: { activeFile?: { path: string; name: string; 
     await window.iuman.respondAgentConfirmation(pendingConfirmation.requestId, approved)
     setPendingConfirmation(null)
   }, [pendingConfirmation])
+
+  const handleApplyGeneratedChanges = useCallback(async (): Promise<void> => {
+    if (!pendingGeneratedChanges) return
+    const result = await window.iuman.applyFileChanges({
+      label: 'Generated files',
+      changes: pendingGeneratedChanges.map(change => ({ path: change.path, content: change.content }))
+    })
+    if (!result.success) {
+      showToast(result.error || 'Unable to apply generated files', 'error')
+      return
+    }
+
+    for (const change of pendingGeneratedChanges) {
+      useAppStore.getState().openFile({
+        path: change.path,
+        name: change.path.split('/').pop() || change.path,
+        content: change.content,
+        isDirty: false
+      })
+      if (useAppStore.getState().activeFilePath === change.path) {
+        useAppStore.getState().updateFileContent(change.path, change.content)
+        useAppStore.getState().markFileDirty(change.path, false)
+      }
+    }
+    refreshFileTree()
+    showToast(`Applied ${result.files.length} file${result.files.length === 1 ? '' : 's'} with checkpoint`, 'success')
+    setPendingGeneratedChanges(null)
+  }, [pendingGeneratedChanges, refreshFileTree, showToast])
 
   const handleSend = useCallback(async (): Promise<void> => {
     if (!input.trim() || isLoading) return
@@ -447,13 +472,33 @@ function ChatPanel({ activeFile }: { activeFile?: { path: string; name: string; 
 
   return (
     <div className="flex h-full relative">
-      {/* Dialog di conferma per operazioni critiche dell'agente */}
-      {pendingConfirmation && (
+      {/* Agent approval and diff review dialogs. */}
+      {pendingConfirmation && pendingConfirmation.toolName === 'write_file' ? (
+        <DiffReviewDialog
+          title="Review agent change"
+          files={[{
+            path: String(pendingConfirmation.args.path || ''),
+            content: String(pendingConfirmation.args.content || ''),
+            originalContent: String(pendingConfirmation.args.originalContent || '')
+          }]}
+          onApprove={() => handleConfirmationResponse(true)}
+          onReject={() => void handleConfirmationResponse(false)}
+        />
+      ) : pendingConfirmation ? (
         <ConfirmationDialog
           toolName={pendingConfirmation.toolName}
           args={pendingConfirmation.args}
           onApprove={() => handleConfirmationResponse(true)}
           onReject={() => handleConfirmationResponse(false)}
+        />
+      ) : null}
+
+      {pendingGeneratedChanges && (
+        <DiffReviewDialog
+          title="Review generated files"
+          files={pendingGeneratedChanges}
+          onApprove={handleApplyGeneratedChanges}
+          onReject={() => setPendingGeneratedChanges(null)}
         />
       )}
 
@@ -690,9 +735,100 @@ function ChatPanel({ activeFile }: { activeFile?: { path: string; name: string; 
   )
 }
 
+interface DiffFile {
+  path: string
+  originalContent: string
+  content: string
+}
+
+function DiffReviewDialog({
+  title,
+  files,
+  onApprove,
+  onReject
+}: {
+  title: string
+  files: DiffFile[]
+  onApprove: () => void | Promise<void>
+  onReject: () => void
+}): JSX.Element {
+  const [selectedIndex, setSelectedIndex] = useState(0)
+  const [isApplying, setIsApplying] = useState(false)
+  const selected = files[Math.min(selectedIndex, files.length - 1)]
+  const diff = buildDiff(selected.originalContent, selected.content)
+  const totalAdditions = files.reduce((total, file) => total + buildDiff(file.originalContent, file.content).additions, 0)
+  const totalRemovals = files.reduce((total, file) => total + buildDiff(file.originalContent, file.content).removals, 0)
+
+  const handleApprove = async (): Promise<void> => {
+    if (isApplying) return
+    setIsApplying(true)
+    try {
+      await onApprove()
+    } finally {
+      setIsApplying(false)
+    }
+  }
+
+  return (
+    <div className="absolute inset-0 z-[70] flex items-center justify-center bg-black/65 p-4">
+      <div className="w-full max-w-5xl h-[78vh] bg-lg-surface border border-lg-border rounded-xl shadow-2xl flex flex-col overflow-hidden">
+        <div className="px-4 py-3 border-b border-lg-border flex items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-lg-text">{title}</h3>
+            <p className="text-xs text-lg-text-dim mt-1">
+              {files.length} file{files.length === 1 ? '' : 's'} · <span className="text-lg-success">+{totalAdditions}</span> · <span className="text-lg-error">-{totalRemovals}</span>
+            </p>
+          </div>
+          <span className="text-[10px] text-lg-text-dim">A checkpoint will be created before applying.</span>
+        </div>
+
+        <div className="flex flex-1 min-h-0">
+          <div className="w-56 flex-shrink-0 border-r border-lg-border overflow-y-auto bg-lg-bg">
+            {files.map((file, index) => {
+              const fileDiff = buildDiff(file.originalContent, file.content)
+              return (
+                <button
+                  key={`${file.path}-${index}`}
+                  onClick={() => setSelectedIndex(index)}
+                  className={`w-full px-3 py-2 text-left border-b border-lg-border ${selectedIndex === index ? 'bg-lg-accent/15' : 'hover:bg-lg-surface2'}`}
+                >
+                  <div className="text-xs text-lg-text font-mono truncate">{file.path}</div>
+                  <div className="text-[10px] mt-1"><span className="text-lg-success">+{fileDiff.additions}</span> <span className="text-lg-error">-{fileDiff.removals}</span></div>
+                </button>
+              )
+            })}
+          </div>
+
+          <div className="flex-1 min-w-0 overflow-auto bg-[#0b0b0d] font-mono text-xs leading-5">
+            <div className="sticky top-0 px-3 py-2 bg-lg-surface border-b border-lg-border text-lg-text">{selected.path}</div>
+            <div className="py-2">
+              {diff.lines.length === 0 ? (
+                <div className="px-4 py-3 text-lg-text-dim">No changes.</div>
+              ) : diff.lines.map((line, index) => (
+                <div
+                  key={index}
+                  className={`px-3 whitespace-pre-wrap break-all ${line.type === 'added' ? 'bg-green-500/10 text-green-300' : line.type === 'removed' ? 'bg-red-500/10 text-red-300' : line.type === 'omitted' ? 'text-lg-text-dim/60 italic' : 'text-lg-text-dim'}`}
+                >
+                  <span className="inline-block w-5 select-none opacity-60">{line.type === 'added' ? '+' : line.type === 'removed' ? '-' : line.type === 'omitted' ? '·' : ' '}</span>{line.text}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="px-4 py-3 border-t border-lg-border flex justify-end gap-2">
+          <button onClick={onReject} disabled={isApplying} className="px-4 py-2 text-xs rounded-lg bg-lg-surface2 text-lg-text hover:bg-lg-border disabled:opacity-50">Reject</button>
+          <button onClick={() => void handleApprove()} disabled={isApplying} className="px-4 py-2 text-xs rounded-lg bg-lg-accent text-white hover:bg-lg-accent-hover disabled:opacity-50">
+            {isApplying ? 'Applying…' : 'Apply changes'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /**
- * Dialog di conferma mostrato prima che l'agente esegua un'operazione
- * critica (scrivere un file, eseguire un comando shell).
+ * Confirmation dialog shown before critical agent operations.
  */
 function ConfirmationDialog({
   toolName,

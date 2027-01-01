@@ -26,6 +26,8 @@ import { terminalManager } from '../terminal'
 import { agentOrchestrator } from '../agent/orchestrator'
 import { modelRouter } from '../routing/modelRouter'
 import { modelPerformance } from '../routing/modelPerformance'
+import { checkpointManager } from '../checkpoints/manager'
+import { applyFileChanges } from '../checkpoints/applyChanges'
 import type { EngineConfig, EngineStatus, ChatMessage, ChatRequestOptions } from '../engine/types'
 import type { BackendConfig, DownloadProgress, ModelSource } from '../backends/types'
 
@@ -764,6 +766,27 @@ ${rtfContent}\\par
   ipcMain.handle('fs:readFile', async (_e, path: string) => toolsManager.readFile(path))
   ipcMain.handle('fs:writeFile', async (_e, path: string, content: string) => toolsManager.writeFile(path, content))
   ipcMain.handle('fs:searchCode', async (_e, query: string, path: string) => toolsManager.searchCode(query, path || '.'))
+
+  ipcMain.handle('files:applyChanges', async (_event, request: {
+    label?: string
+    changes: Array<{ path: string; content: string }>
+  }) => {
+    const workspace = toolsManager.getWorkspace()
+    if (!workspace) return { success: false, error: 'No workspace is open', files: [] }
+    return applyFileChanges(workspace, request)
+  })
+
+  ipcMain.handle('checkpoints:latest', async () => {
+    const workspace = toolsManager.getWorkspace()
+    if (!workspace) return { checkpoint: null }
+    return { checkpoint: await checkpointManager.getLatest(workspace) }
+  })
+
+  ipcMain.handle('checkpoints:undoLast', async () => {
+    const workspace = toolsManager.getWorkspace()
+    if (!workspace) return { success: false, files: [], error: 'No workspace is open' }
+    return checkpointManager.undoLast(workspace)
+  })
 
   // --- Shell ---
   ipcMain.handle('shell:runCommand', async (_e, command: string, timeout: number) =>

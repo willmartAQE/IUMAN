@@ -13,7 +13,8 @@ IUMAN is a local-first agentic IDE for Apple Silicon. It combines Monaco, worksp
 - 100% local inference through Ollama, llama.cpp, or another OpenAI-compatible server
 - Monaco editor with multi-file state, save shortcuts, and workspace context
 - Agent tools for file access, shell commands, GitHub, and web content
-- Explicit approval before file writes, project creation, or shell execution
+- Explicit diff review before agent and generated file writes
+- Persistent per-workspace checkpoints with one-click **Undo** for the latest IUMAN change
 - Persistent terminal sessions with live output
 - Coding, Browser, and Writing modes
 - Background Writing generation with TXT, Markdown, and Word-compatible DOC export
@@ -116,6 +117,17 @@ Writing generation streams directly into the upper editor and continues while sw
 - Plain text (`.txt`)
 - Microsoft Word 97–2003 (`.doc`, converted through macOS `textutil`)
 
+## Diff Review, Checkpoints, and Undo
+Before IUMAN applies agent-generated file content, it shows a multi-file diff with additions and removals. Rejecting the dialog leaves the workspace unchanged. Approving it stores each file's previous state under:
+
+```text
+~/.iuman/checkpoints/
+```
+
+Use **Undo** in the title bar to restore the latest completed IUMAN checkpoint. Existing files return to their previous contents, and files created by that checkpoint are removed. Batch writes roll back immediately if any file fails, and IUMAN retains up to 20 checkpoints per workspace.
+
+Shell commands still require explicit approval, but their arbitrary filesystem side effects are not included in file checkpoints.
+
 ## Security
 
 - `contextIsolation: true`
@@ -135,6 +147,7 @@ src/
 ├── main/
 │   ├── agent/          # Agent loop and tool calling
 │   ├── backends/       # Ollama, llama.cpp, vLLM, Hugging Face
+│   ├── checkpoints/    # Diff application, snapshots, and rollback
 │   ├── engine/         # Streaming inference manager
 │   ├── routing/        # Model router and adaptive statistics
 │   ├── terminal/       # Persistent shell manager

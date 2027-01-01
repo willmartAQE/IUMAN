@@ -15,6 +15,7 @@ IUMAN is a local-first agentic IDE for Apple Silicon. It combines Monaco, worksp
 - Agent tools for file access, shell commands, GitHub, and web content
 - Explicit diff review before agent and generated file writes
 - Persistent per-workspace checkpoints with one-click **Undo** for the latest IUMAN change
+- Automatic GitHub release checks with an in-app **Upgrade** button, verified download, install, and restart
 - Persistent terminal sessions with live output
 - Coding, Browser, and Writing modes
 - Background Writing generation with TXT, Markdown, and Word-compatible DOC export
@@ -61,6 +62,31 @@ npm run build:mac
 ```
 
 `npm run build:mac` creates ARM64 DMG and ZIP artifacts under `dist/`.
+
+## Automatic Updates
+IUMAN checks the latest stable GitHub release at startup and every six hours. When a newer version is available, an **Upgrade to x.y.z** button appears beside the IUMAN logo in the title bar. Clicking it:
+
+1. downloads the Apple Silicon ZIP from the official IUMAN GitHub release;
+2. verifies its published SHA-256 checksum, bundle identifier, version, and macOS code seal;
+3. replaces the current app and restarts IUMAN.
+
+macOS may request administrator approval when IUMAN is installed in a protected `/Applications` directory. Automatic installation is refused when the app runs from a DMG or an App Translocation path.
+
+Version `0.1.1` predates the updater, so it must be upgraded manually once. Automatic upgrades work from `0.1.2` onward.
+
+Release maintainers must publish all three matching assets:
+
+```text
+IUMAN-x.y.z-arm64.dmg
+IUMAN-x.y.z-arm64-mac.zip
+SHA256SUMS-vx.y.z.txt
+```
+
+Create the checksum manifest after packaging with:
+
+```bash
+npm run release:checksums
+```
 
 ## Recommended Models for 16 GB
 

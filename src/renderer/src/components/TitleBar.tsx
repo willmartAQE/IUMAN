@@ -1,4 +1,7 @@
+import { useEffect, useState } from 'react'
 import { useAppStore, EngineStatus } from '../store'
+
+type UpdateStatus = Awaited<ReturnType<typeof window.iuman.getUpdateStatus>>
 
 const appLogoUrl = new URL('../../../../build/icon.png', import.meta.url).href
 
@@ -22,6 +25,31 @@ export function TitleBar(): JSX.Element {
     showToast,
     setSettingsModalOpen
   } = useAppStore()
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null)
+
+  useEffect(() => {
+    let active = true
+    const unsubscribe = window.iuman.onUpdateStatus(status => {
+      if (active) setUpdateStatus(status)
+    })
+    void window.iuman.getUpdateStatus().then(status => {
+      if (active) setUpdateStatus(status)
+    })
+    void window.iuman.checkForUpdates().then(status => {
+      if (active) setUpdateStatus(status)
+    })
+    return () => {
+      active = false
+      unsubscribe()
+    }
+  }, [])
+
+  const handleUpgrade = async (): Promise<void> => {
+    if (!updateStatus?.latestVersion || ['downloading', 'installing'].includes(updateStatus.phase)) return
+    showToast(`Downloading IUMAN ${updateStatus.latestVersion}. The app will restart automatically.`, 'success')
+    const result = await window.iuman.installUpdate()
+    if (!result.success) showToast(result.error || 'Unable to install the update.', 'error')
+  }
 
   const modes: { key: typeof mode; label: string; icon: string }[] = [
     { key: 'coding', label: 'Coding', icon: '⌨️' },
@@ -69,6 +97,18 @@ export function TitleBar(): JSX.Element {
     }
   }
 
+  const showUpgrade = Boolean(
+    updateStatus?.latestVersion
+    && ['available', 'downloading', 'installing', 'error'].includes(updateStatus.phase)
+  )
+  const upgradeLabel = updateStatus?.phase === 'downloading'
+    ? `Updating ${updateStatus.progress ?? 0}%`
+    : updateStatus?.phase === 'installing'
+      ? 'Restarting…'
+      : updateStatus?.phase === 'error'
+        ? 'Retry upgrade'
+        : `Upgrade to ${updateStatus?.latestVersion}`
+
   return (
     <div className="titlebar-drag flex items-center h-11 bg-lg-surface border-b border-lg-border px-4 select-none flex-shrink-0">
       {/* Brand area, leaving room for the macOS traffic lights. */}
@@ -80,6 +120,16 @@ export function TitleBar(): JSX.Element {
           className="w-7 h-7 rounded-md object-cover shadow-sm"
         />
         <span className="text-xs font-semibold tracking-[0.18em] text-lg-text">IUMAN</span>
+        {showUpgrade && (
+          <button
+            onClick={() => void handleUpgrade()}
+            disabled={updateStatus?.phase === 'downloading' || updateStatus?.phase === 'installing'}
+            className="titlebar-no-drag ml-2 px-2.5 py-1 rounded-md bg-lg-accent text-white text-[10px] font-semibold hover:bg-lg-accent-hover disabled:opacity-70 disabled:cursor-wait transition-colors whitespace-nowrap"
+            title={updateStatus?.message || 'Install the latest IUMAN version'}
+          >
+            ↑ {upgradeLabel}
+          </button>
+        )}
       </div>
 
       {/* Switcher modalità (centro) */}

@@ -1,6 +1,6 @@
 {
   "name": "iuman",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Local-first agentic IDE with adaptive model routing",
   "main": "./out/main/index.js",
   "author": "IUMAN Team",
@@ -16,7 +16,10 @@
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
-    "test:checkpoints": "esbuild tests/checkpoints.test.ts --bundle --platform=node --format=esm --outfile=/tmp/iuman-checkpoints.test.mjs && node /tmp/iuman-checkpoints.test.mjs"
+    "test:checkpoints": "esbuild tests/checkpoints.test.ts --bundle --platform=node --format=esm --outfile=/tmp/iuman-checkpoints.test.mjs && node /tmp/iuman-checkpoints.test.mjs",
+    "test:updater": "esbuild tests/updater.test.ts --bundle --platform=node --format=esm --outfile=/tmp/iuman-updater.test.mjs && node /tmp/iuman-updater.test.mjs",
+    "test": "npm run test:checkpoints && npm run test:updater",
+    "release:checksums": "bash scripts/create-update-checksums.sh"
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.11.0",

@@ -5,6 +5,10 @@ export interface IUMANAPI {
   getSettings: () => Promise<Settings>
   saveSettings: (settings: Settings) => Promise<{ success: boolean; error?: string }>
   getAppInfo: () => Promise<AppInfo>
+  getUpdateStatus: () => Promise<UpdateStatus>
+  checkForUpdates: () => Promise<UpdateStatus>
+  installUpdate: () => Promise<{ success: boolean; error?: string }>
+  onUpdateStatus: (callback: (status: UpdateStatus) => void) => () => void
   openWorkspace: () => Promise<{ canceled: boolean; path: string | null }>
   saveWritingDocument: (request: WritingSaveRequest) => Promise<{ success: boolean; canceled: boolean; path?: string; error?: string }>
   getEngineStatus: () => Promise<EngineStatus>
@@ -114,6 +118,14 @@ export interface ModelPerformanceEntry {
   lastUsedAt: number
 }
 export interface AppInfo { name: string; version: string; platform: string; arch: string }
+export interface UpdateStatus {
+  phase: 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'installing' | 'error'
+  currentVersion: string
+  latestVersion?: string
+  progress?: number
+  message: string
+  releaseUrl?: string
+}
 export interface WritingSaveRequest {
   title: string
   content: string
@@ -160,6 +172,14 @@ contextBridge.exposeInMainWorld('iuman', {
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: (s: Settings) => ipcRenderer.invoke('settings:save', s),
   getAppInfo: () => ipcRenderer.invoke('app:info'),
+  getUpdateStatus: () => ipcRenderer.invoke('updates:status'),
+  checkForUpdates: () => ipcRenderer.invoke('updates:check'),
+  installUpdate: () => ipcRenderer.invoke('updates:install'),
+  onUpdateStatus: (cb: (status: UpdateStatus) => void) => {
+    const handler = (_event: unknown, status: UpdateStatus) => cb(status)
+    ipcRenderer.on('updates:statusChanged', handler)
+    return () => ipcRenderer.removeListener('updates:statusChanged', handler)
+  },
   
   // Workspace
   openWorkspace: () => ipcRenderer.invoke('dialog:openWorkspace'),

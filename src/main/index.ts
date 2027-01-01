@@ -7,6 +7,7 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { registerIpcHandlers } from './ipc/handlers'
 import { initDatabase, getSettings } from './database'
 import { engineManager } from './engine'
+import { updateManager } from './updater/manager'
 
 function migrateLegacyData(): void {
   try {
@@ -161,19 +162,25 @@ app.whenReady().then(() => {
   // Avvia health check periodico
   engineManager.startHealthCheck()
 
-  // Registra handler IPC
+  // Register app IPC, including secure update checks.
   registerIpcHandlers()
+  updateManager.registerIpcHandlers()
 
   const splash = createSplashWindow()
   createWindow(splash)
+  updateManager.startPeriodicChecks()
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 })
 
+app.on('before-quit', () => {
+  updateManager.stopPeriodicChecks()
+})
+
 app.on('window-all-closed', () => {
-  // Ferma health check
+  // Stop model health checks when no UI window remains.
   engineManager.stopHealthCheck()
   
   if (process.platform !== 'darwin') {

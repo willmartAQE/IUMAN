@@ -20,6 +20,7 @@
       "to": "icon.png"
     }
   ],
+  "afterPack": "scripts/after-pack.cjs",
   "mac": {
     "target": [
       {

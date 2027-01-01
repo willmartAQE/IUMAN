@@ -257,7 +257,7 @@ export function registerIpcHandlers(): void {
 
   // --- App info ---
   ipcMain.handle('app:info', async () => ({
-    name: 'IUMAN', version: '0.1.0', platform: process.platform, arch: process.arch
+    name: 'IUMAN', version: app.getVersion(), platform: process.platform, arch: process.arch
   }))
 
   // --- Dialog ---

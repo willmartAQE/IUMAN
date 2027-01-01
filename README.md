@@ -30,7 +30,11 @@ Download the latest Apple Silicon build from [GitHub Releases](https://github.co
 - **DMG** — standard macOS installer
 - **ZIP** — portable `.app` archive
 
-The current build is unsigned. On first launch, macOS may require **Control-click → Open**.
+The current build is ad-hoc signed but not Apple-notarized. On first launch, use **Control-click → Open**. If macOS still reports the app as damaged after copying it to `/Applications`, run:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/IUMAN.app
+```
 
 ## Requirements
 

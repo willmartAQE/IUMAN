@@ -12,6 +12,7 @@ function shellQuote(value: string): string {
 }
 
 export function PanelRight(): JSX.Element {
+  const { engineStatus, tokensPerSecond, generationStatus } = useAppStore()
   const [tab, setTab] = useState<RightPanelTab>('terminal')
   const tabs: Array<{ id: RightPanelTab; label: string }> = [
     { id: 'terminal', label: '⌨ Terminal' },
@@ -27,6 +28,21 @@ export function PanelRight(): JSX.Element {
         <div className={tab === 'terminal' ? 'h-full' : 'hidden'}><TerminalPanel /></div>
         {tab === 'git' && <GitPanel />}
         {tab === 'problems' && <ProblemsPanel />}
+      </div>
+      <div className="flex-shrink-0 border-t border-lg-border bg-lg-bg px-3 py-2" title={engineStatus.error || engineStatus.endpoint || undefined}>
+        <div className="flex items-center gap-2 min-w-0">
+          <span className={`w-2 h-2 rounded-full flex-shrink-0 ${engineStatus.running && engineStatus.modelLoaded ? 'bg-lg-success' : engineStatus.running ? 'bg-lg-warning' : 'bg-lg-text-dim'}`} />
+          <span className="flex-1 min-w-0 truncate text-[10px] font-medium text-lg-text" title={engineStatus.modelName || 'No model loaded'}>{engineStatus.modelName || 'No model loaded'}</span>
+          <span className="text-[10px] font-mono text-lg-accent whitespace-nowrap">{tokensPerSecond !== null ? `${tokensPerSecond.toFixed(1)} tok/s` : '— tok/s'}</span>
+        </div>
+        <div className="mt-1.5 flex items-center gap-2 text-[9px]">
+          <span className={`flex-1 min-w-0 truncate ${generationStatus?.phase === 'error' ? 'text-lg-error' : generationStatus?.phase === 'completed' ? 'text-lg-success' : generationStatus ? 'text-lg-warning' : 'text-lg-text-dim'}`} title={generationStatus?.message || 'Ready'}>
+            {generationStatus ? generationStatus.message : engineStatus.modelLoaded ? 'Ready' : 'Engine offline'}
+          </span>
+          <span className="font-mono text-lg-text-dim whitespace-nowrap">{generationStatus ? `${Math.floor(generationStatus.elapsedSeconds / 60)}:${String(generationStatus.elapsedSeconds % 60).padStart(2, '0')}` : '0:00'}</span>
+          {typeof generationStatus?.progress === 'number' && <span className="font-mono text-lg-text-dim whitespace-nowrap">{Math.round(generationStatus.progress)}%</span>}
+        </div>
+        {typeof generationStatus?.progress === 'number' && <div className="mt-1.5 h-1 bg-lg-surface2 rounded-full overflow-hidden"><div className="h-full bg-lg-accent transition-all" style={{ width: `${Math.max(0, Math.min(100, generationStatus.progress))}%` }} /></div>}
       </div>
     </div>
   )

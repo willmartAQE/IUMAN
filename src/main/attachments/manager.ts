@@ -2,7 +2,7 @@ import { promises as fs } from 'fs'
 import { extname, basename } from 'path'
 import { BrowserWindow, dialog } from 'electron'
 import { modelRouter } from '../routing/modelRouter'
-import { mimeForExtension, processAttachmentBuffer, safeText } from './extract'
+import { mimeForExtension, parseFantacalcioListText, processAttachmentBuffer, safeText } from './extract'
 import type { CodingAttachment, AttachmentAnalysisResult } from '@shared/workspace'
 
 export class AttachmentManager {
@@ -14,6 +14,20 @@ export class AttachmentManager {
       if (Date.now() - entry.createdAt > 60 * 60 * 1000 || this.cache.size > 50) this.cache.delete(id)
     }
     return attachment
+  }
+
+  buildCsvExport(id: string, outputPath?: string): { success: boolean; data?: { content: string; path: string; summary: string; rowCount: number }; error?: string } {
+    const entry = this.cache.get(id)
+    if (!entry) return { success: false, error: 'Attachment is no longer available. Attach it again.' }
+    try {
+      const table = parseFantacalcioListText(entry.attachment.context)
+      if (!table) return { success: false, error: 'No supported complete structured table was detected in this attachment' }
+      const baseName = entry.attachment.name.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'attachment'
+      const path = outputPath?.trim() || `${baseName}.csv`
+      return { success: true, data: { content: table.csv, path, summary: table.summary, rowCount: table.rows.length } }
+    } catch (error) {
+      return { success: false, error: (error as Error).message }
+    }
   }
 
   readAttachment(id: string, offset = 0, limit = 12000): { success: boolean; data?: unknown; error?: string } {

@@ -7,7 +7,7 @@ import * as XLSX from 'xlsx'
 import { CheckpointManager } from '../src/main/checkpoints/manager'
 import { GitWorkspaceManager } from '../src/main/git/manager'
 import { DiagnosticsManager, parseDiagnosticOutput } from '../src/main/diagnostics/manager'
-import { processAttachmentBuffer } from '../src/main/attachments/extract'
+import { parseFantacalcioListText, processAttachmentBuffer } from '../src/main/attachments/extract'
 import { ToolsManager } from '../src/main/tools'
 
 const root = await fs.mkdtemp(join(tmpdir(), 'iuman-workspace-tools-'))
@@ -107,6 +107,18 @@ try {
   const imageAttachment = await processAttachmentBuffer('shot.png', Buffer.from('fake-png'), 'image/png')
   assert.equal(imageAttachment.kind, 'image')
   assert.match(imageAttachment.previewDataUrl || '', /^data:image\/png;base64,/)
+
+  const structured = parseFantacalcioListText([
+    'Listone Serie A 2026/2027',
+    '4 calciatori in elenco',
+    'PORTIERI1', 'QCALCIATORESQUADRAETÀPRESO', '20MAIGNAN', 'MIL', '32',
+    'DIFENSORI1', 'QCALCIATORESQUADRAETÀPRESO', '10DE MARZI GIORGIO', 'ROM', '20',
+    'CENTROCAMPISTI1', 'QCALCIATORESQUADRAETÀPRESO', '8ROSSI', 'JUV', '24',
+    'ATTACCANTI1', 'QCALCIATORESQUADRAETÀPRESO', '15BIANCHI', 'INT', '27'
+  ].join('\n'))
+  assert.equal(structured?.rows.length, 4)
+  assert.match(structured?.csv || '', /10,DE MARZI GIORGIO,ROM,20,,DIFENSORI/)
+  assert.equal((structured?.csv.trim().split('\n').length || 0), 5)
 
   console.log('workspace tools tests: PASS')
 } finally {

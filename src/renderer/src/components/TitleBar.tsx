@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useAppStore, EngineStatus } from '../store'
+import { useAppStore } from '../store'
 
 type UpdateStatus = Awaited<ReturnType<typeof window.iuman.getUpdateStatus>>
 
@@ -13,9 +13,6 @@ export function TitleBar(): JSX.Element {
   const {
     mode,
     setMode,
-    engineStatus,
-    tokensPerSecond,
-    generationStatus,
     workspacePath,
     openFiles,
     refreshFileTree,
@@ -161,38 +158,8 @@ export function TitleBar(): JSX.Element {
         ))}
       </div>
 
-      {/* Stato engine + Settings (destra) */}
+      {/* Compact global actions. Runtime model details live in the right-panel footer. */}
       <div className="titlebar-no-drag flex items-center gap-3 flex-1 min-w-0 justify-end">
-        {/* Indicatore stato engine */}
-        <div className="flex items-center gap-1.5" title={getStatusTooltip(engineStatus)}>
-          <div
-            className={`w-2 h-2 rounded-full ${
-              engineStatus.running && engineStatus.modelLoaded
-                ? 'bg-lg-success'
-                : engineStatus.running
-                ? 'bg-lg-warning'
-                : 'bg-lg-text-dim'
-            }`}
-          />
-          {engineStatus.modelName && (
-            <span className="text-[11px] text-lg-text whitespace-nowrap" title={engineStatus.modelName}>
-              {engineStatus.modelName}
-            </span>
-          )}
-          <span className="text-[10px] font-mono text-lg-accent whitespace-nowrap" title="Latest generation speed">
-            {tokensPerSecond !== null ? `${tokensPerSecond.toFixed(1)} tok/s` : '— tok/s'}
-          </span>
-          {generationStatus && (
-            <span
-              className={`text-[10px] whitespace-nowrap ${generationStatus.phase === 'error' ? 'text-lg-error' : generationStatus.phase === 'completed' ? 'text-lg-success' : 'text-lg-warning'}`}
-              title={generationStatus.message}
-            >
-              {generationStatus.phase !== 'completed' && generationStatus.phase !== 'error' && '● '}
-              {generationStatus.message} · {Math.floor(generationStatus.elapsedSeconds / 60)}:{String(generationStatus.elapsedSeconds % 60).padStart(2, '0')}
-            </span>
-          )}
-        </div>
-
         <button
           onClick={() => void handleUndo()}
           disabled={!workspacePath}
@@ -214,17 +181,4 @@ export function TitleBar(): JSX.Element {
       </div>
     </div>
   )
-}
-
-function getStatusTooltip(status: EngineStatus): string {
-  if (status.error) {
-    return `Error: ${status.error}`
-  }
-  if (status.running && status.modelLoaded) {
-    return `Active engine: ${status.modelName}`
-  }
-  if (status.running) {
-    return 'Engine connected, model not loaded'
-  }
-  return 'Engine offline'
 }

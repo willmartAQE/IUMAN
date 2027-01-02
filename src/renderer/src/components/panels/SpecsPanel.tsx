@@ -81,7 +81,7 @@ export function SpecsPanel(): JSX.Element {
 
   const prepareConfirmation = useCallback(async (data: SpecConfirmationInput) => {
     let args = data.args
-    if (data.toolName === 'write_file' && typeof data.args.path === 'string') {
+    if ((data.toolName === 'write_file' || data.toolName === 'export_attachment_csv') && typeof data.args.path === 'string') {
       const original = await window.iuman.readFile(data.args.path)
       args = {
         ...data.args,
@@ -341,7 +341,7 @@ export function SpecsPanel(): JSX.Element {
 
   return (
     <div className="h-full flex bg-lg-bg relative">
-      {pendingConfirmation?.toolName === 'write_file' ? (
+      {pendingConfirmation && (pendingConfirmation.toolName === 'write_file' || pendingConfirmation.toolName === 'export_attachment_csv') ? (
         <DiffReviewDialog
           title="Review spec task change"
           files={[{

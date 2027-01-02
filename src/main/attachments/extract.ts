@@ -26,6 +26,65 @@ export function safeText(value: string): string {
     : cleaned
 }
 
+export interface StructuredFootballRow {
+  role: string
+  quotation: number
+  player: string
+  team: string
+  age: number
+}
+
+export interface StructuredFootballTable {
+  rows: StructuredFootballRow[]
+  csv: string
+  summary: string
+}
+
+function csvCell(value: string | number): string {
+  const text = String(value)
+  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+}
+
+export function parseFantacalcioListText(text: string): StructuredFootballTable | null {
+  const lines = text.replace(/\r\n/g, '\n').split('\n').map(line => line.trim()).filter(Boolean)
+  const declaredTotal = Number(lines.find(line => /\d+ calciatori in elenco/i.test(line))?.match(/(\d+)\s+calciatori/i)?.[1] || 0)
+  const expectedByRole = new Map<string, number>()
+  const rows: StructuredFootballRow[] = []
+  let role = ''
+  for (let index = 0; index < lines.length; index++) {
+    const category = lines[index].match(/^(PORTIERI|DIFENSORI|CENTROCAMPISTI|ATTACCANTI)(?:\s+segue)?(\d+)$/i)
+    if (category) {
+      role = category[1].toUpperCase()
+      if (!expectedByRole.has(role)) expectedByRole.set(role, Number(category[2]))
+      continue
+    }
+    if (!role || lines[index] === 'QCALCIATORESQUADRAETÀPRESO') continue
+    if (/^(?:fantacalcio-online\.com|In verde|Listone Serie A|FANTACALCIO)/i.test(lines[index])) continue
+    const player = lines[index].match(/^(\d+)([^\d].+)$/)
+    if (!player) continue
+    const team = lines[index + 1]
+    const age = lines[index + 2]
+    if (!/^[A-Z]{2,4}$/.test(team || '') || !/^\d{1,2}$/.test(age || '')) continue
+    rows.push({ role, quotation: Number(player[1]), player: player[2].trim(), team, age: Number(age) })
+    index += 2
+  }
+  if (rows.length === 0 || !expectedByRole.size) return null
+  for (const [category, expected] of expectedByRole) {
+    const actual = rows.filter(row => row.role === category).length
+    if (actual !== expected) throw new Error(`Structured PDF extraction is incomplete for ${category}: expected ${expected}, found ${actual}`)
+  }
+  if (declaredTotal && rows.length !== declaredTotal) throw new Error(`Structured PDF extraction is incomplete: expected ${declaredTotal} rows, found ${rows.length}`)
+  const csv = [
+    'Q,CALCIATORE,SQUADRA,ETÀ,PRESO,RUOLO',
+    ...rows.map(row => [row.quotation, row.player, row.team, row.age, '', row.role].map(csvCell).join(','))
+  ].join('\n') + '\n'
+  return {
+    rows,
+    csv,
+    summary: `${rows.length} players extracted across ${expectedByRole.size} roles (${[...expectedByRole].map(([name, count]) => `${name}: ${count}`).join(', ')})`
+  }
+}
+
 export async function processAttachmentBuffer(name: string, buffer: Buffer, suppliedMime: string): Promise<CodingAttachment> {
   if (buffer.length > MAX_FILE_BYTES) throw new Error(`${name} exceeds the 25 MB attachment limit`)
   const extension = extname(name).toLowerCase()
@@ -38,7 +97,9 @@ export async function processAttachmentBuffer(name: string, buffer: Buffer, supp
   }
   if (extension === '.pdf') {
     const parsed = await pdfParse(buffer)
-    return { ...base, kind: 'document', context: `PDF ${name}:\n${safeText(parsed.text)}` }
+    const table = parseFantacalcioListText(parsed.text)
+    const summary = table ? `\nStructured table detected: ${table.summary}. PRESO is empty in the source; values are not shifted from the next row.\n` : '\n'
+    return { ...base, kind: 'document', context: `PDF ${name}:${summary}${safeText(parsed.text)}` }
   }
   if (extension === '.docx') {
     const parsed = await mammoth.extractRawText({ buffer })

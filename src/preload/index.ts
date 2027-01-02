@@ -44,6 +44,7 @@ export interface IUMANAPI {
   // Coding attachments
   selectCodingAttachments: () => Promise<{ success: boolean; attachments: CodingAttachment[]; error?: string }>
   processClipboardImage: (request: { name?: string; mimeType: string; dataBase64: string }) => Promise<{ success: boolean; attachment?: CodingAttachment; error?: string }>
+  previewAttachmentCsv: (attachmentId: string, path?: string) => Promise<{ success: boolean; data?: { content: string; path: string; summary: string; rowCount: number }; error?: string }>
   analyzeCodingImages: (prompt: string, attachments: CodingAttachment[]) => Promise<AttachmentAnalysisResult>
   // Git
   getGitStatus: () => Promise<GitWorkspaceStatus>
@@ -341,6 +342,7 @@ contextBridge.exposeInMainWorld('iuman', {
   // Coding attachments
   selectCodingAttachments: () => ipcRenderer.invoke('attachments:select'),
   processClipboardImage: (request: { name?: string; mimeType: string; dataBase64: string }) => ipcRenderer.invoke('attachments:clipboardImage', request),
+  previewAttachmentCsv: (attachmentId: string, path?: string) => ipcRenderer.invoke('attachments:csvPreview', attachmentId, path),
   analyzeCodingImages: (prompt: string, attachments: CodingAttachment[]) => ipcRenderer.invoke('attachments:analyzeImages', prompt, attachments),
   // Git
   getGitStatus: () => ipcRenderer.invoke('git:status'),

@@ -24,7 +24,7 @@ export interface SubagentExecutionResult {
 export type SubagentExecutor = (agent: SubagentConfig, task: string, context: string) => Promise<SubagentExecutionResult>
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/
-const READ_ONLY_TOOLS = ['read_file', 'list_directory', 'search_code', 'web_fetch', 'github_fetch'] as const
+const READ_ONLY_TOOLS = ['read_file', 'list_directory', 'search_code', 'semantic_search', 'web_fetch', 'github_fetch'] as const
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)

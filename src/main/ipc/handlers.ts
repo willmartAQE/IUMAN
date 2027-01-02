@@ -36,6 +36,7 @@ import { subagentManager } from '../agents/subagents'
 import { validationManager } from '../validation/manager'
 import { gitWorkspaceManager } from '../git/manager'
 import { diagnosticsManager } from '../diagnostics/manager'
+import { semanticIndexManager } from '../indexing/manager'
 import type { EngineConfig, EngineStatus, ChatMessage, ChatRequestOptions } from '../engine/types'
 import type { BackendConfig, DownloadProgress, ModelSource } from '../backends/types'
 
@@ -279,6 +280,7 @@ export function registerIpcHandlers(): void {
     toolsManager.setWorkspace(result.filePaths[0])
     gitWorkspaceManager.setWorkspace(result.filePaths[0])
     diagnosticsManager.setWorkspace(result.filePaths[0])
+    await semanticIndexManager.setWorkspace(result.filePaths[0])
     await mcpManager.setWorkspace(result.filePaths[0]).catch(error => {
       console.error('[MCP] Unable to load workspace config:', error)
     })
@@ -846,6 +848,7 @@ ${rtfContent}\\par
     toolsManager.setWorkspace(path)
     gitWorkspaceManager.setWorkspace(path)
     diagnosticsManager.setWorkspace(path)
+    await semanticIndexManager.setWorkspace(path)
     await mcpManager.setWorkspace(path).catch(error => {
       console.error('[MCP] Unable to load workspace config:', error)
     })

@@ -26,6 +26,8 @@ import { gitWorkspaceManager } from './git/manager'
 import { registerDiagnosticsIpcHandlers } from './diagnostics/ipc'
 import { diagnosticsManager } from './diagnostics/manager'
 import { registerAttachmentIpcHandlers } from './attachments/ipc'
+import { registerIndexingIpcHandlers } from './indexing/ipc'
+import { semanticIndexManager } from './indexing/manager'
 
 subagentManager.setExecutor(runSubagent)
 validationManager.setReviewer(runValidationReview)
@@ -198,6 +200,7 @@ app.whenReady().then(() => {
   registerGitIpcHandlers()
   registerDiagnosticsIpcHandlers()
   registerAttachmentIpcHandlers()
+  registerIndexingIpcHandlers()
   updateManager.registerIpcHandlers()
 
   const splash = createSplashWindow()
@@ -215,6 +218,7 @@ app.on('before-quit', () => {
   void hookManager.closeAll()
   validationManager.cancel()
   diagnosticsManager.cancel()
+  semanticIndexManager.close()
 })
 
 app.on('window-all-closed', () => {

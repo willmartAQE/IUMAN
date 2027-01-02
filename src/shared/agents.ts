@@ -22,7 +22,7 @@ export interface SubagentConfig {
   description: string
   systemPrompt: string
   modelProfile?: 'auto' | 'speed' | 'quality'
-  allowedTools?: Array<'read_file' | 'list_directory' | 'search_code' | 'web_fetch' | 'github_fetch'>
+  allowedTools?: Array<'read_file' | 'list_directory' | 'search_code' | 'semantic_search' | 'web_fetch' | 'github_fetch'>
   maxIterations?: number
   enabled?: boolean
 }

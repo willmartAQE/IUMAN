@@ -11,7 +11,7 @@ export async function runSubagent(agent: SubagentConfig, task: string, context: 
       'You are a delegated read-only specialist. Investigate and return precise findings to the parent agent.',
       'Do not claim to edit files or execute commands. Cite workspace file paths when relevant.'
     ].join('\n'),
-    allowedTools: agent.allowedTools || ['read_file', 'list_directory', 'search_code', 'web_fetch', 'github_fetch'],
+    allowedTools: agent.allowedTools || ['read_file', 'list_directory', 'search_code', 'semantic_search', 'web_fetch', 'github_fetch'],
     includeDelegates: false,
     enableHooks: false,
     maxIterations: agent.maxIterations || 6

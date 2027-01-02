@@ -11,7 +11,7 @@ export const runValidationReview: ValidationReviewer = async (spec, task, tests,
       'Report only concrete correctness, security, regression, and missing-test issues.',
       'End with exactly VERDICT: PASS or VERDICT: FAIL.'
     ].join('\n'),
-    allowedTools: ['read_file', 'list_directory', 'search_code'],
+    allowedTools: ['read_file', 'list_directory', 'search_code', 'semantic_search'],
     includeDelegates: false,
     enableHooks: false,
     maxIterations: 8

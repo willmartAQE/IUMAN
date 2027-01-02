@@ -19,6 +19,7 @@ export function WritingPanel(): JSX.Element {
   } = useAppStore()
   const [saveStatus, setSaveStatus] = useState<string | null>(null)
   const [isSaving, setIsSaving] = useState(false)
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle')
 
   const wordCount = content.trim().split(/\s+/).filter(w => w.length > 0).length
 
@@ -64,6 +65,18 @@ export function WritingPanel(): JSX.Element {
     setSaveStatus(null)
   }
 
+  const handleCopy = async (): Promise<void> => {
+    if (!content) return
+    try {
+      await navigator.clipboard.writeText(content)
+      setCopyStatus('copied')
+      setTimeout(() => setCopyStatus('idle'), 2000)
+    } catch {
+      setCopyStatus('error')
+      setTimeout(() => setCopyStatus('idle'), 3000)
+    }
+  }
+
   return (
     <div className="flex flex-col h-full bg-lg-bg">
       <div className="flex items-center justify-between px-6 py-3 bg-lg-surface border-b border-lg-border flex-shrink-0 gap-4">
@@ -83,6 +96,15 @@ export function WritingPanel(): JSX.Element {
         <div className="flex items-center gap-2 flex-shrink-0">
           <span className="text-xs text-lg-text-dim">{wordCount} words · {content.length} characters</span>
           {saveStatus && <span className="text-[10px] text-lg-text-dim">{saveStatus}</span>}
+          {copyStatus === 'error' && <span className="text-[10px] text-lg-error">Copy failed</span>}
+          <button
+            onClick={() => void handleCopy()}
+            disabled={!content}
+            className="px-2 py-1.5 text-xs bg-lg-surface2 text-lg-text rounded hover:bg-lg-border disabled:opacity-40"
+            title="Copy the complete generated document"
+          >
+            {copyStatus === 'copied' ? '✓ Copied' : '📋 Copy'}
+          </button>
           <button
             onClick={handleNewDocument}
             className="px-2 py-1.5 text-xs text-lg-text-dim hover:text-lg-text rounded"
@@ -135,6 +157,7 @@ function WritingAssistant({ content }: { content: string }): JSX.Element {
     writingAssistantError: error,
     setWritingAssistantInput: setInput,
     beginWritingGeneration,
+    stopWritingGeneration,
     failWritingGeneration
   } = useAppStore()
 
@@ -187,13 +210,20 @@ function WritingAssistant({ content }: { content: string }): JSX.Element {
         systemPrompt: writingSystemPrompt,
         temperature: 0.1,
         topP: 0.85,
-        maxTokens: 2048
+        maxTokens: 4096
       })
       if (!result.success) failWritingGeneration(result.error || 'Unable to contact the model')
     } catch (cause) {
       failWritingGeneration(cause instanceof Error ? cause.message : 'Generation error')
     }
   }, [beginWritingGeneration, content, failWritingGeneration, input, isLoading, setInput, showToast, workspacePath])
+
+  const handleStop = async (): Promise<void> => {
+    if (!isLoading) return
+    stopWritingGeneration()
+    await window.iuman.cancelGeneration()
+    showToast('Writing stopped. The generated text has been kept in the editor.', 'warning')
+  }
 
   return (
     <div className="flex flex-col h-full">
@@ -206,6 +236,9 @@ function WritingAssistant({ content }: { content: string }): JSX.Element {
             <span className="text-lg-text-dim">{response.length} generated characters · edit them above, then save</span>
           ) : null}
           {error && <span className="text-lg-error">{error}</span>}
+          {isLoading && (
+            <button onClick={() => void handleStop()} className="px-3 py-1 rounded bg-lg-error text-white text-[10px] font-medium hover:bg-lg-error/80">■ Stop writing</button>
+          )}
         </div>
       </div>
 
@@ -225,13 +258,17 @@ function WritingAssistant({ content }: { content: string }): JSX.Element {
             disabled={isLoading}
             className="flex-1 px-3 py-2 bg-lg-bg border border-lg-border rounded-lg text-sm text-lg-text placeholder-lg-text-dim outline-none focus:border-lg-accent disabled:opacity-50"
           />
-          <button
-            onClick={() => void handleAsk()}
-            disabled={!input.trim() || isLoading}
-            className="px-4 py-2 bg-lg-accent text-white text-sm rounded-lg hover:bg-lg-accent-hover disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            {isLoading ? 'Working…' : 'Send'}
-          </button>
+          {isLoading ? (
+            <button onClick={() => void handleStop()} className="px-4 py-2 bg-lg-error text-white text-sm rounded-lg hover:bg-lg-error/80">■ Stop</button>
+          ) : (
+            <button
+              onClick={() => void handleAsk()}
+              disabled={!input.trim()}
+              className="px-4 py-2 bg-lg-accent text-white text-sm rounded-lg hover:bg-lg-accent-hover disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              Send
+            </button>
+          )}
         </div>
       </div>
     </div>

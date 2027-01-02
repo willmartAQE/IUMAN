@@ -1,6 +1,6 @@
 {
   "name": "iuman",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "Local-first agentic IDE with adaptive model routing",
   "main": "./out/main/index.js",
   "author": "IUMAN Team",
@@ -26,7 +26,8 @@
     "test:validation": "esbuild tests/validation.test.ts --bundle --platform=node --format=esm --external:../routing/modelRouter --external:../agent/orchestrator --outfile=/tmp/iuman-validation.test.mjs && node /tmp/iuman-validation.test.mjs",
     "test:extensions": "esbuild tests/extensions.test.ts --bundle --platform=node --format=esm --outfile=/tmp/iuman-extensions.test.mjs && node /tmp/iuman-extensions.test.mjs",
     "test:workspace": "esbuild tests/workspace-tools.test.ts --bundle --packages=external --platform=node --format=esm --outfile=.iuman-workspace.test.mjs && ELECTRON_RUN_AS_NODE=1 node_modules/electron/dist/Electron.app/Contents/MacOS/Electron .iuman-workspace.test.mjs; code=$?; rm -f .iuman-workspace.test.mjs; exit $code",
-    "test": "npm run test:checkpoints && npm run test:updater && npm run test:specs && npm run test:steering && npm run test:mcp && npm run test:hooks && npm run test:agents && npm run test:validation && npm run test:extensions && npm run test:workspace",
+    "test:indexing": "esbuild tests/indexing.test.ts --bundle --platform=node --format=esm --outfile=/tmp/iuman-indexing.test.mjs && node /tmp/iuman-indexing.test.mjs",
+    "test": "npm run test:checkpoints && npm run test:updater && npm run test:specs && npm run test:steering && npm run test:mcp && npm run test:hooks && npm run test:agents && npm run test:validation && npm run test:extensions && npm run test:workspace && npm run test:indexing",
     "release:checksums": "bash scripts/create-update-checksums.sh"
   },
   "dependencies": {

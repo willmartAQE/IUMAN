@@ -6,6 +6,7 @@ import type { HookEvent, HooksConfigFile, HooksConfigurationResult, HookStatus }
 import type { AgentExtensionsConfiguration, SkillsConfigFile, SubagentsConfigFile } from '@shared/agents'
 import type { ValidationCommand, ValidationConfig, ValidationConfigurationResult } from '@shared/validation'
 import type { AttachmentAnalysisResult, CodingAttachment, DiagnosticsRunResult, GitWorkspaceStatus, WorkspaceDiagnostic } from '@shared/workspace'
+import type { IndexStatus, SemanticSearchResponse } from '@shared/indexing'
 
 // Types
 export interface IUMANAPI {
@@ -61,6 +62,11 @@ export interface IUMANAPI {
   runDiagnostics: (mode: 'problems' | 'tests' | 'build') => Promise<DiagnosticsRunResult>
   cancelDiagnostics: () => Promise<{ success: boolean }>
   onDiagnosticsProgress: (callback: (data: { mode: string; message: string }) => void) => () => void
+  // Local semantic index
+  getIndexStatus: () => Promise<IndexStatus>
+  refreshSemanticIndex: (force?: boolean) => Promise<IndexStatus>
+  semanticSearch: (query: string, limit?: number) => Promise<SemanticSearchResponse>
+  onIndexStatus: (callback: (status: IndexStatus) => void) => () => void
   // Shell
   runCommand: (command: string, timeout?: number) => Promise<{ success: boolean; data?: { stdout: string; stderr: string }; error?: string }>
   openExternal: (url: string) => Promise<{ success: boolean }>
@@ -361,6 +367,15 @@ contextBridge.exposeInMainWorld('iuman', {
     const handler = (_event: unknown, data: { mode: string; message: string }) => cb(data)
     ipcRenderer.on('diagnostics:progress', handler)
     return () => ipcRenderer.removeListener('diagnostics:progress', handler)
+  },
+  // Local semantic index
+  getIndexStatus: () => ipcRenderer.invoke('indexing:status'),
+  refreshSemanticIndex: (force?: boolean) => ipcRenderer.invoke('indexing:refresh', force),
+  semanticSearch: (query: string, limit?: number) => ipcRenderer.invoke('indexing:search', query, limit),
+  onIndexStatus: (cb: (status: IndexStatus) => void) => {
+    const handler = (_event: unknown, status: IndexStatus) => cb(status)
+    ipcRenderer.on('indexing:status', handler)
+    return () => ipcRenderer.removeListener('indexing:status', handler)
   },
 
   // Shell

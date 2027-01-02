@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from 'react'
 import { Terminal } from 'xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import type { GitFileChange, GitWorkspaceStatus, WorkspaceDiagnostic } from '@shared/workspace'
+import type { IndexStatus, SemanticSearchResult } from '@shared/indexing'
 import 'xterm/css/xterm.css'
 
-type RightPanelTab = 'terminal' | 'git' | 'problems'
+type RightPanelTab = 'terminal' | 'git' | 'search' | 'problems'
 
 function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'"'"'`)}'`
@@ -17,6 +18,7 @@ export function PanelRight(): JSX.Element {
   const tabs: Array<{ id: RightPanelTab; label: string }> = [
     { id: 'terminal', label: '⌨ Terminal' },
     { id: 'git', label: '⑂ Git' },
+    { id: 'search', label: '⌕ Search' },
     { id: 'problems', label: '⚠ Problems' }
   ]
   return (
@@ -27,6 +29,7 @@ export function PanelRight(): JSX.Element {
       <div className="flex-1 min-h-0 overflow-hidden">
         <div className={tab === 'terminal' ? 'h-full' : 'hidden'}><TerminalPanel /></div>
         {tab === 'git' && <GitPanel />}
+        {tab === 'search' && <SearchPanel />}
         {tab === 'problems' && <ProblemsPanel />}
       </div>
       <div className="flex-shrink-0 border-t border-lg-border bg-lg-bg px-3 py-2" title={engineStatus.error || engineStatus.endpoint || undefined}>
@@ -102,6 +105,49 @@ function GitPanel(): JSX.Element {
       <div className="p-2 border-t border-lg-border flex gap-1"><input value={commitMessage} onChange={event => setCommitMessage(event.target.value)} placeholder="Commit message" className="flex-1 min-w-0 bg-lg-bg border border-lg-border rounded px-2 py-1 text-[10px] text-lg-text" /><button onClick={() => void act(async () => { const result = await window.iuman.commitGitChanges(commitMessage); if (result.success) setCommitMessage(''); return result })} disabled={!commitMessage.trim() || busy} className="px-2 rounded bg-lg-success text-white text-[10px] disabled:opacity-40">Commit</button></div>
     </div>
   )
+}
+
+function SearchPanel(): JSX.Element {
+  const { workspacePath, showToast, setMode, openFile, setEditorLocation } = useAppStore()
+  const [query, setQuery] = useState('')
+  const [results, setResults] = useState<SemanticSearchResult[]>([])
+  const [status, setStatus] = useState<IndexStatus | null>(null)
+  const [searching, setSearching] = useState(false)
+
+  useEffect(() => {
+    void window.iuman.getIndexStatus().then(setStatus)
+    return window.iuman.onIndexStatus(setStatus)
+  }, [workspacePath])
+
+  const runSearch = async (): Promise<void> => {
+    if (!query.trim()) return
+    setSearching(true)
+    try {
+      const response = await window.iuman.semanticSearch(query, 15)
+      setStatus(response.status)
+      setResults(response.results)
+    } catch (error) {
+      showToast((error as Error).message, 'error')
+    } finally { setSearching(false) }
+  }
+
+  const openResult = async (result: SemanticSearchResult): Promise<void> => {
+    const file = await window.iuman.readFile(result.path)
+    if (!file.success || !file.data) return showToast(file.error || 'Unable to open indexed file.', 'error')
+    openFile({ path: result.path, name: result.path.split('/').pop() || result.path, content: file.data.content, isDirty: false })
+    setEditorLocation(result.path, result.startLine, 1)
+    setMode('coding')
+  }
+
+  if (!workspacePath) return <EmptyRightPanel icon="⌕" message="Open a workspace to search its local index." />
+  return <div className="h-full flex flex-col">
+    <div className="p-2 border-b border-lg-border space-y-2">
+      <div className="flex gap-1"><input value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void runSearch() }} placeholder="Search behavior, concepts, or symbols" className="flex-1 min-w-0 bg-lg-bg border border-lg-border rounded px-2 py-1.5 text-[10px] text-lg-text" /><button onClick={() => void runSearch()} disabled={!query.trim() || searching} className="px-2 rounded bg-lg-accent text-white text-[10px] disabled:opacity-40">Search</button></div>
+      <div className="flex items-center gap-2 text-[9px] text-lg-text-dim"><span className={`w-2 h-2 rounded-full ${status?.state === 'ready' ? 'bg-lg-success' : status?.state === 'indexing' ? 'bg-lg-warning animate-pulse' : status?.state === 'error' ? 'bg-lg-error' : 'bg-lg-text-dim'}`} /><span className="flex-1">{status?.state || 'idle'} · {status?.files || 0} files · {status?.chunks || 0} chunks</span><button onClick={() => void window.iuman.refreshSemanticIndex(true).then(setStatus)} className="text-lg-accent">Reindex</button></div>
+      {status?.error && <div className="text-[9px] text-lg-error">{status.error}</div>}
+    </div>
+    <div className="flex-1 overflow-y-auto">{results.length === 0 && <p className="p-4 text-center text-xs text-lg-text-dim">{searching ? 'Searching…' : 'Search uses a local, incremental code-aware index.'}</p>}{results.map((result, index) => <button key={`${result.path}-${result.startLine}-${index}`} onClick={() => void openResult(result)} className="w-full p-2 text-left border-b border-lg-border hover:bg-lg-surface2"><div className="flex items-center gap-2"><span className="flex-1 truncate text-[10px] font-mono text-lg-accent">{result.path}:{result.startLine}-{result.endLine}</span><span className="text-[9px] text-lg-text-dim">{result.score.toFixed(2)}</span></div><pre className="mt-1 max-h-28 overflow-hidden text-[9px] leading-4 text-lg-text-dim whitespace-pre-wrap">{result.excerpt.slice(0, 900)}</pre>{result.matchedTerms.length > 0 && <div className="mt-1 flex flex-wrap gap-1">{result.matchedTerms.slice(0, 8).map(term => <span key={term} className="px-1 rounded bg-lg-surface text-[8px] text-lg-text-dim">{term}</span>)}</div>}</button>)}</div>
+  </div>
 }
 
 function ProblemsPanel(): JSX.Element {

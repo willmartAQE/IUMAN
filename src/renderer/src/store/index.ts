@@ -172,6 +172,7 @@ interface AppState {
   setWritingAssistantText: (text: string) => void
   beginWritingGeneration: (mode: 'replace' | 'append') => void
   appendWritingToken: (token: string) => void
+  stopWritingGeneration: () => void
   completeWritingGeneration: () => void
   failWritingGeneration: (error: string) => void
   markWritingSaved: (path: string) => void
@@ -318,6 +319,19 @@ export const useAppStore = create<AppState>()(
     writingContent: state.writingContent + token,
     writingDirty: true
   })),
+  stopWritingGeneration: () => set((state) => {
+    const partial = cleanWritingResponse(state.writingAssistantText) || state.writingAssistantText.trim()
+    const separator = state.writingGenerationMode === 'append' && state.writingGenerationBaseContent.trim() ? '\n\n' : ''
+    return {
+      writingAssistantText: partial,
+      writingContent: state.writingGenerationMode === 'append'
+        ? `${state.writingGenerationBaseContent}${separator}${partial}`
+        : partial,
+      writingAssistantLoading: false,
+      writingAssistantError: null,
+      writingDirty: true
+    }
+  }),
   completeWritingGeneration: () => set((state) => {
     const cleaned = cleanWritingResponse(state.writingAssistantText)
     const separator = state.writingGenerationMode === 'append' && state.writingGenerationBaseContent.trim() ? '\n\n' : ''
@@ -330,12 +344,15 @@ export const useAppStore = create<AppState>()(
       writingDirty: true
     }
   }),
-  failWritingGeneration: (error) => set((state) => ({
-    writingAssistantLoading: false,
-    writingAssistantError: error,
-    writingContent: state.writingGenerationBaseContent,
-    writingDirty: state.writingGenerationBaseDirty
-  })),
+  failWritingGeneration: (error) => set((state) => {
+    if (!state.writingAssistantLoading) return {}
+    return {
+      writingAssistantLoading: false,
+      writingAssistantError: error,
+      writingContent: state.writingGenerationBaseContent,
+      writingDirty: state.writingGenerationBaseDirty
+    }
+  }),
   markWritingSaved: (path) => set({ writingFilePath: path, writingDirty: false }),
   newWritingDocument: () => set({
     writingTitle: 'Untitled',

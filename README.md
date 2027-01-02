@@ -22,6 +22,7 @@ IUMAN is a local-first agentic IDE for Apple Silicon. It combines Monaco, worksp
 - Trusted Skills and isolated read-only Sub-agents with adaptive local model routing
 - Automatic post-task tests and independent review verdicts
 - Git changes, diffs, branches, commits, and workspace Problems panel
+- Incremental local code-aware workspace index and conceptual Search panel
 - Coding attachments for source files, PDF, DOCX, spreadsheets, images, and pasted screenshots
 - Automatic GitHub release checks with an in-app **Upgrade** button, verified download, install, and restart
 - Persistent terminal sessions with live output
@@ -70,6 +71,13 @@ npm run build:mac
 ```
 
 `npm run build:mac` creates ARM64 DMG and ZIP artifacts under `dist/`.
+
+## Local Workspace Index
+IUMAN maintains an incremental, local code-aware index under `.iuman/index/workspace-index.json`. It chunks source and documentation files with line ranges, splits camelCase and snake_case symbols, applies local BM25-style scoring and programming synonym expansion, and never sends index data to a cloud service.
+
+The right-panel **Search** tab supports conceptual queries, displays ranked source excerpts and matched terms, and opens Monaco at the selected line. The Coding agent automatically receives the highest-ranked local excerpts for each task and can call `semantic_search` for additional context. Trusted read-only Sub-agents and the Review Agent can use the same index.
+
+The index updates only changed files, watches the workspace on macOS, and excludes `.git`, `.iuman`, dependencies, build output, caches, binary files, private keys, certificates, and common secret configuration files such as `.env`. Safety limits cap indexed files, source size, and total workspace bytes.
 
 ## Git and Problems
 The right panel now contains **Terminal**, **Git**, and **Problems** tabs.
@@ -157,7 +165,7 @@ The model is stored under `~/.iuman/models/`. IUMAN verifies both shard sizes an
 
 ## Writing Mode
 
-Writing generation streams directly into the upper editor and continues while switching to Coding or Browser mode. Generated text can be edited and exported as:
+Writing generation streams directly into the upper editor and continues while switching to Coding or Browser mode. The Writing command bar includes a visible **Stop writing** control that preserves partial output, while the document toolbar can copy the complete generated text with one click. Long-form requests allow up to 4096 output tokens per generation. Generated text can be edited and exported as:
 
 - Markdown (`.md`)
 - Plain text (`.txt`)
@@ -326,6 +334,7 @@ src/
 │   ├── git/            # Repository status, diffs, branches, and commits
 │   ├── diagnostics/    # Typecheck, lint, test, and build problem parsing
 │   ├── hooks/          # Trusted event automation and run journal
+│   ├── indexing/       # Incremental local code-aware workspace search
 │   ├── mcp/            # Trusted MCP clients, transports, and dynamic tools
 │   ├── routing/        # Model router and adaptive statistics
 │   ├── specs/          # Spec storage, generation, execution, and rollback

@@ -1,33 +1,84 @@
+import { randomUUID } from 'crypto'
 import { promises as fs } from 'fs'
 import { extname, basename } from 'path'
 import { BrowserWindow, dialog } from 'electron'
 import { modelRouter } from '../routing/modelRouter'
-import { mimeForExtension, parseFantacalcioListText, processAttachmentBuffer, safeText } from './extract'
+import { mimeForExtension, processAttachmentBuffer, safeText } from './extract'
 import type { CodingAttachment, AttachmentAnalysisResult } from '@shared/workspace'
 
 export class AttachmentManager {
   private cache = new Map<string, { attachment: CodingAttachment; createdAt: number }>()
+  private exports = new Map<string, { attachmentId: string; path: string; format: 'csv' | 'json' | 'text'; chunks: string[]; createdAt: number }>()
 
   private remember(attachment: CodingAttachment): CodingAttachment {
     this.cache.set(attachment.id, { attachment, createdAt: Date.now() })
     for (const [id, entry] of this.cache) {
       if (Date.now() - entry.createdAt > 60 * 60 * 1000 || this.cache.size > 50) this.cache.delete(id)
     }
+    for (const [id, session] of this.exports) {
+      if (Date.now() - session.createdAt > 60 * 60 * 1000 || this.exports.size > 50) this.exports.delete(id)
+    }
     return attachment
   }
 
-  buildCsvExport(id: string, outputPath?: string): { success: boolean; data?: { content: string; path: string; summary: string; rowCount: number }; error?: string } {
+  getAttachmentInfo(id: string): { success: boolean; data?: unknown; error?: string } {
     const entry = this.cache.get(id)
     if (!entry) return { success: false, error: 'Attachment is no longer available. Attach it again.' }
-    try {
-      const table = parseFantacalcioListText(entry.attachment.context)
-      if (!table) return { success: false, error: 'No supported complete structured table was detected in this attachment' }
-      const baseName = entry.attachment.name.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'attachment'
-      const path = outputPath?.trim() || `${baseName}.csv`
-      return { success: true, data: { content: table.csv, path, summary: table.summary, rowCount: table.rows.length } }
-    } catch (error) {
-      return { success: false, error: (error as Error).message }
+    const pageMatches = [...entry.attachment.context.matchAll(/--- PDF PAGE (\d+) OF (\d+) ---/g)]
+    return {
+      success: true,
+      data: {
+        id,
+        name: entry.attachment.name,
+        kind: entry.attachment.kind,
+        mimeType: entry.attachment.mimeType,
+        totalCharacters: entry.attachment.context.length,
+        pageCount: pageMatches.length > 0 ? Number(pageMatches[0][2]) : null,
+        renderedPages: pageMatches.length
+      }
     }
+  }
+
+  readAttachmentPage(id: string, page: number): { success: boolean; data?: unknown; error?: string } {
+    const entry = this.cache.get(id)
+    if (!entry) return { success: false, error: 'Attachment is no longer available. Attach it again.' }
+    const requested = Math.max(1, Math.floor(page))
+    const marker = new RegExp(`--- PDF PAGE ${requested} OF (\\d+) ---\\n([\\s\\S]*?)(?=\\n\\n--- PDF PAGE \\d+ OF \\d+ ---|$)`)
+    const match = entry.attachment.context.match(marker)
+    if (!match) return { success: false, error: `Page ${requested} is unavailable for ${entry.attachment.name}` }
+    return { success: true, data: { id, name: entry.attachment.name, page: requested, pageCount: Number(match[1]), content: match[2].trim() } }
+  }
+
+  beginExport(attachmentId: string, path: string, format: 'csv' | 'json' | 'text', header?: string): { success: boolean; data?: unknown; error?: string } {
+    if (!this.cache.has(attachmentId)) return { success: false, error: 'Attachment is no longer available. Attach it again.' }
+    const target = path.trim()
+    if (!target) return { success: false, error: 'Export path is required' }
+    const exportId = randomUUID()
+    this.exports.set(exportId, { attachmentId, path: target, format, chunks: header?.trim() ? [header.trimEnd() + '\n'] : [], createdAt: Date.now() })
+    return { success: true, data: { exportId, attachmentId, path: target, format } }
+  }
+
+  appendExport(exportId: string, content: string): { success: boolean; data?: unknown; error?: string } {
+    const session = this.exports.get(exportId)
+    if (!session) return { success: false, error: 'Export session is unavailable or expired' }
+    const chunk = content.trimEnd()
+    if (!chunk) return { success: false, error: 'Export chunk is empty' }
+    const currentSize = session.chunks.reduce((total, value) => total + value.length, 0)
+    if (currentSize + chunk.length > 2 * 1024 * 1024) return { success: false, error: 'Export exceeds the 2 MB safety limit' }
+    session.chunks.push(chunk + '\n')
+    return { success: true, data: { exportId, chunks: session.chunks.length, characters: currentSize + chunk.length + 1 } }
+  }
+
+  previewExport(exportId: string): { success: boolean; data?: { content: string; path: string; format: string; chunks: number }; error?: string } {
+    const session = this.exports.get(exportId)
+    if (!session) return { success: false, error: 'Export session is unavailable or expired' }
+    const content = session.chunks.join('')
+    if (!content.trim()) return { success: false, error: 'Export contains no data' }
+    return { success: true, data: { content, path: session.path, format: session.format, chunks: session.chunks.length } }
+  }
+
+  completeExport(exportId: string): void {
+    this.exports.delete(exportId)
   }
 
   readAttachment(id: string, offset = 0, limit = 12000): { success: boolean; data?: unknown; error?: string } {

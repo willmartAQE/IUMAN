@@ -10,7 +10,7 @@ const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bm
 const TEXT_EXTENSIONS = new Set(['.txt', '.md', '.markdown', '.json', '.jsonc', '.yaml', '.yml', '.toml', '.ini', '.env', '.xml', '.html', '.htm', '.css', '.scss', '.less', '.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.py', '.rb', '.go', '.rs', '.java', '.kt', '.swift', '.c', '.h', '.cpp', '.hpp', '.cs', '.php', '.sql', '.sh', '.bash', '.zsh', '.ps1', '.log', '.csv'])
 const MAX_FILE_BYTES = 25 * 1024 * 1024
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024
-const MAX_CONTEXT_CHARS = 100000
+const MAX_CONTEXT_CHARS = 1000000
 
 export function mimeForExtension(extension: string): string {
   return ({
@@ -26,63 +26,19 @@ export function safeText(value: string): string {
     : cleaned
 }
 
-export interface StructuredFootballRow {
-  role: string
-  quotation: number
-  player: string
-  team: string
-  age: number
-}
-
-export interface StructuredFootballTable {
-  rows: StructuredFootballRow[]
-  csv: string
-  summary: string
-}
-
-function csvCell(value: string | number): string {
-  const text = String(value)
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
-}
-
-export function parseFantacalcioListText(text: string): StructuredFootballTable | null {
-  const lines = text.replace(/\r\n/g, '\n').split('\n').map(line => line.trim()).filter(Boolean)
-  const declaredTotal = Number(lines.find(line => /\d+ calciatori in elenco/i.test(line))?.match(/(\d+)\s+calciatori/i)?.[1] || 0)
-  const expectedByRole = new Map<string, number>()
-  const rows: StructuredFootballRow[] = []
-  let role = ''
-  for (let index = 0; index < lines.length; index++) {
-    const category = lines[index].match(/^(PORTIERI|DIFENSORI|CENTROCAMPISTI|ATTACCANTI)(?:\s+segue)?(\d+)$/i)
-    if (category) {
-      role = category[1].toUpperCase()
-      if (!expectedByRole.has(role)) expectedByRole.set(role, Number(category[2]))
-      continue
-    }
-    if (!role || lines[index] === 'QCALCIATORESQUADRAETÀPRESO') continue
-    if (/^(?:fantacalcio-online\.com|In verde|Listone Serie A|FANTACALCIO)/i.test(lines[index])) continue
-    const player = lines[index].match(/^(\d+)([^\d].+)$/)
-    if (!player) continue
-    const team = lines[index + 1]
-    const age = lines[index + 2]
-    if (!/^[A-Z]{2,4}$/.test(team || '') || !/^\d{1,2}$/.test(age || '')) continue
-    rows.push({ role, quotation: Number(player[1]), player: player[2].trim(), team, age: Number(age) })
-    index += 2
+async function renderPdfPage(pageData: any): Promise<string> {
+  const textContent = await pageData.getTextContent({ normalizeWhitespace: false, disableCombineTextItems: false }) as {
+    items: Array<{ str?: string; transform?: number[] }>
   }
-  if (rows.length === 0 || !expectedByRole.size) return null
-  for (const [category, expected] of expectedByRole) {
-    const actual = rows.filter(row => row.role === category).length
-    if (actual !== expected) throw new Error(`Structured PDF extraction is incomplete for ${category}: expected ${expected}, found ${actual}`)
+  let lastY: number | undefined
+  let text = ''
+  for (const item of textContent.items) {
+    const value = item.str || ''
+    const y = item.transform?.[5]
+    text += lastY === undefined || y === lastY ? value : `\n${value}`
+    lastY = y
   }
-  if (declaredTotal && rows.length !== declaredTotal) throw new Error(`Structured PDF extraction is incomplete: expected ${declaredTotal} rows, found ${rows.length}`)
-  const csv = [
-    'Q,CALCIATORE,SQUADRA,ETÀ,PRESO,RUOLO',
-    ...rows.map(row => [row.quotation, row.player, row.team, row.age, '', row.role].map(csvCell).join(','))
-  ].join('\n') + '\n'
-  return {
-    rows,
-    csv,
-    summary: `${rows.length} players extracted across ${expectedByRole.size} roles (${[...expectedByRole].map(([name, count]) => `${name}: ${count}`).join(', ')})`
-  }
+  return text.trim()
 }
 
 export async function processAttachmentBuffer(name: string, buffer: Buffer, suppliedMime: string): Promise<CodingAttachment> {
@@ -96,10 +52,20 @@ export async function processAttachmentBuffer(name: string, buffer: Buffer, supp
     return { ...base, kind: 'image', context: `Image attachment: ${name} (${mimeType}, ${buffer.length} bytes).`, imageBase64, previewDataUrl: `data:${mimeType};base64,${imageBase64}` }
   }
   if (extension === '.pdf') {
-    const parsed = await pdfParse(buffer)
-    const table = parseFantacalcioListText(parsed.text)
-    const summary = table ? `\nStructured table detected: ${table.summary}. PRESO is empty in the source; values are not shifted from the next row.\n` : '\n'
-    return { ...base, kind: 'document', context: `PDF ${name}:${summary}${safeText(parsed.text)}` }
+    const pages: string[] = []
+    const parsed = await pdfParse(buffer, {
+      pagerender: async pageData => {
+        const text = await renderPdfPage(pageData)
+        pages.push(text)
+        return text
+      }
+    })
+    const pageSections = pages.map((page, index) => `--- PDF PAGE ${index + 1} OF ${parsed.numpages} ---\n${page}`).join('\n\n')
+    return {
+      ...base,
+      kind: 'document',
+      context: `PDF ${name}\nPages: ${parsed.numpages}\nRendered pages: ${pages.length}\n\n${safeText(pageSections || parsed.text)}`
+    }
   }
   if (extension === '.docx') {
     const parsed = await mammoth.extractRawText({ buffer })

@@ -257,7 +257,7 @@ function ChatPanel({ activeFile }: { activeFile?: { path: string; name: string; 
       ))
 
       // Refresh del file tree se il tool ha modificato file
-      if ((['write_file', 'export_attachment_csv', 'run_command', 'create_project'].includes(toolName) || toolName.startsWith('mcp__')) && (result as { success?: boolean })?.success) {
+      if ((['write_file', 'finalize_attachment_export', 'run_command', 'create_project'].includes(toolName) || toolName.startsWith('mcp__')) && (result as { success?: boolean })?.success) {
         refreshFileTree()
       }
     })
@@ -266,7 +266,7 @@ function ChatPanel({ activeFile }: { activeFile?: { path: string; name: string; 
     // load the current file so the dialog can show an actual diff.
     const unsubConfirmation = window.iuman.onAgentConfirmationRequest?.(async ({ requestId, toolName, args }) => {
       let enrichedArgs = args
-      if ((toolName === 'write_file' || toolName === 'export_attachment_csv') && typeof args.path === 'string') {
+      if ((toolName === 'write_file' || toolName === 'finalize_attachment_export') && typeof args.path === 'string') {
         const original = await window.iuman.readFile(args.path)
         enrichedArgs = {
           ...args,
@@ -427,28 +427,6 @@ function ChatPanel({ activeFile }: { activeFile?: { path: string; name: string; 
     setStreamingContent('')
 
     try {
-      const structuredAttachment = submittedAttachments.find(attachment => attachment.context.includes('Structured table detected:'))
-      const requestsCompleteCsv = /\b(?:extract|export|convert|create|generate|estrai|esporta|converti|crea|genera)\b/i.test(userPrompt)
-        && /\bcsv\b/i.test(userPrompt)
-      if (structuredAttachment && requestsCompleteCsv) {
-        const preview = await window.iuman.previewAttachmentCsv(structuredAttachment.id)
-        if (preview.success && preview.data) {
-          const original = await window.iuman.readFile(preview.data.path)
-          setPendingGeneratedChanges([{
-            path: preview.data.path,
-            content: preview.data.content,
-            originalContent: original.success && original.data ? original.data.content : ''
-          }])
-          await addMessage(conversationId, {
-            id: crypto.randomUUID(),
-            role: 'assistant',
-            content: `Prepared a complete CSV from ${structuredAttachment.name}: ${preview.data.summary}. Review the ${preview.data.rowCount} rows before applying ${preview.data.path}.`,
-            timestamp: Date.now()
-          })
-          setIsLoading(false)
-          return
-        }
-      }
       let attachmentContext = ''
       if (submittedAttachments.length > 0) {
         const textSections = submittedAttachments
@@ -597,7 +575,7 @@ function ChatPanel({ activeFile }: { activeFile?: { path: string; name: string; 
   return (
     <div className="flex h-full relative">
       {/* Agent approval and diff review dialogs. */}
-      {pendingConfirmation && (pendingConfirmation.toolName === 'write_file' || pendingConfirmation.toolName === 'export_attachment_csv') ? (
+      {pendingConfirmation && (pendingConfirmation.toolName === 'write_file' || pendingConfirmation.toolName === 'finalize_attachment_export') ? (
         <DiffReviewDialog
           title="Review agent change"
           files={[{

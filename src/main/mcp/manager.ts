@@ -234,7 +234,7 @@ export class McpManager {
     if (this.connections.get(name)?.state === 'connected') return
     await this.disconnect(name)
 
-    const client = new Client({ name: 'IUMAN', version: '0.1.3' })
+    const client = new Client({ name: 'IUMAN', version: '0.1.4' })
     let transport: StdioClientTransport | StreamableHTTPClientTransport
     let connection: ConnectedServer
     try {

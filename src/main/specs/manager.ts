@@ -313,6 +313,20 @@ export class SpecManager {
     return this.get(workspace, specId)
   }
 
+  async appendTaskContext(workspace: string, specId: string, taskId: string, context: string): Promise<SpecData> {
+    const stored = await this.requireStored(workspace, specId)
+    const task = stored.tasks.find(item => item.id === taskId)
+    if (!task) throw new Error(`Task not found: ${taskId}`)
+    const addition = context.trim().slice(0, 10000)
+    if (!addition) throw new Error('Task context is empty')
+    task.description = `${task.description.trim()}\n\n${addition}`.trim()
+    task.updatedAt = Date.now()
+    stored.updatedAt = Date.now()
+    await this.writeDocument(workspace, specId, 'tasks', renderTasksDocument(stored.tasks))
+    await this.commitStored(workspace, stored, `task_context_appended:${taskId}`)
+    return this.get(workspace, specId)
+  }
+
   async getRecoveryPlan(workspace: string, specId: string): Promise<{ checkpointIds: string[]; taskIds: string[] }> {
     const stored = await this.requireStored(workspace, specId)
     const validIndex = stored.last_valid_checkpoint

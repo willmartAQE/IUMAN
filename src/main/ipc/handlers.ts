@@ -34,6 +34,8 @@ import { hookManager } from '../hooks/manager'
 import { skillManager } from '../agents/skills'
 import { subagentManager } from '../agents/subagents'
 import { validationManager } from '../validation/manager'
+import { gitWorkspaceManager } from '../git/manager'
+import { diagnosticsManager } from '../diagnostics/manager'
 import type { EngineConfig, EngineStatus, ChatMessage, ChatRequestOptions } from '../engine/types'
 import type { BackendConfig, DownloadProgress, ModelSource } from '../backends/types'
 
@@ -275,6 +277,8 @@ export function registerIpcHandlers(): void {
     })
     if (result.canceled || !result.filePaths[0]) return { canceled: true, path: null }
     toolsManager.setWorkspace(result.filePaths[0])
+    gitWorkspaceManager.setWorkspace(result.filePaths[0])
+    diagnosticsManager.setWorkspace(result.filePaths[0])
     await mcpManager.setWorkspace(result.filePaths[0]).catch(error => {
       console.error('[MCP] Unable to load workspace config:', error)
     })
@@ -840,6 +844,8 @@ ${rtfContent}\\par
   ipcMain.handle('workspace:get', async () => ({ path: toolsManager.getWorkspace() }))
   ipcMain.handle('workspace:set', async (_e, path: string) => {
     toolsManager.setWorkspace(path)
+    gitWorkspaceManager.setWorkspace(path)
+    diagnosticsManager.setWorkspace(path)
     await mcpManager.setWorkspace(path).catch(error => {
       console.error('[MCP] Unable to load workspace config:', error)
     })

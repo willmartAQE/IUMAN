@@ -16,7 +16,7 @@ const QWEN4_SHARD1 = join(QWEN4_MODEL_DIR, 'Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00
 const LEGACY_QWEN4_SHARD1 = join(homedir(), '.localgravity', 'models', 'Qwen4-35B-A3B-UD-IQ2_XXS', 'Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf')
 const QWEN4_VERIFIED_MARKER = join(QWEN4_MODEL_DIR, '.sha256-verified')
 
-type TaskKind = 'coding' | 'execution' | 'website' | 'writing'
+type TaskKind = 'coding' | 'execution' | 'website' | 'writing' | 'vision'
 
 export interface RoutingDecision {
   model: string
@@ -31,7 +31,7 @@ class ModelRouter {
     if (!current) throw new Error('Engine is not configured')
 
     const mode: RoutingMode = current.routingMode || 'auto'
-    if (mode === 'fixed') {
+    if (mode === 'fixed' && kind !== 'vision') {
       return {
         model: current.modelName,
         backend: current.port === 11434 ? 'ollama' : 'llamacpp',
@@ -58,6 +58,13 @@ class ModelRouter {
     const has = (name: string): boolean => installed.has(name)
     const qwen4Ready = existsSync(QWEN4_SHARD1) && existsSync(QWEN4_VERIFIED_MARKER)
     const normalized = prompt.toLowerCase()
+
+    if (kind === 'vision') {
+      const visionModels = ['gemma3:4b', 'qwen2.5vl:7b', 'llava:7b', 'llava:latest']
+      const selected = visionModels.find(has)
+      if (!selected) throw new Error('No vision-capable Ollama model is installed')
+      return { model: selected, backend: 'ollama', reason: `Image analysis: ${selected}` }
+    }
 
     // Il profilo Speed ha precedenza sulle preferenze specifiche di fase.
     if (mode === 'speed') {

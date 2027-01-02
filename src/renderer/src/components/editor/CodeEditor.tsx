@@ -8,12 +8,13 @@ interface CodeEditorProps {
   language?: string
   onChange?: (content: string) => void
   readOnly?: boolean
+  revealLocation?: { line: number; column: number; requestId: number } | null
 }
 
 // Configura Monaco una sola volta
 let monacoConfigured = false
 
-export function CodeEditor({ filePath, content, language, onChange, readOnly = false }: CodeEditorProps): JSX.Element {
+export function CodeEditor({ filePath, content, language, onChange, readOnly = false, revealLocation }: CodeEditorProps): JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null)
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null)
   const [isReady, setIsReady] = useState(false)
@@ -86,6 +87,14 @@ export function CodeEditor({ filePath, content, language, onChange, readOnly = f
       }
     }
   }, [filePath, language])
+
+  useEffect(() => {
+    if (!editorRef.current || !revealLocation) return
+    const position = { lineNumber: revealLocation.line, column: revealLocation.column }
+    editorRef.current.setPosition(position)
+    editorRef.current.revealPositionInCenter(position)
+    editorRef.current.focus()
+  }, [revealLocation?.requestId])
 
   return (
     <div ref={containerRef} className="h-full w-full bg-lg-bg" />

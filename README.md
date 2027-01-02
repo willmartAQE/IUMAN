@@ -21,6 +21,8 @@ IUMAN is a local-first agentic IDE for Apple Silicon. It combines Monaco, worksp
 - Trusted workspace Hooks for agent, tool, file, and Spec task events
 - Trusted Skills and isolated read-only Sub-agents with adaptive local model routing
 - Automatic post-task tests and independent review verdicts
+- Git changes, diffs, branches, commits, and workspace Problems panel
+- Coding attachments for source files, PDF, DOCX, spreadsheets, images, and pasted screenshots
 - Automatic GitHub release checks with an in-app **Upgrade** button, verified download, install, and restart
 - Persistent terminal sessions with live output
 - Coding, Browser, and Writing modes
@@ -68,6 +70,18 @@ npm run build:mac
 ```
 
 `npm run build:mac` creates ARM64 DMG and ZIP artifacts under `dist/`.
+
+## Git and Problems
+The right panel now contains **Terminal**, **Git**, and **Problems** tabs.
+
+The Git tab shows the active branch, upstream divergence, staged and unstaged files, text diffs, recent commits, branches, and remotes. It supports per-file stage/unstage, commits, branch creation/switching, fast-forward pull, push, and checkpoint-backed discard. Destructive operations and network actions require confirmation.
+
+The Problems tab runs workspace `typecheck`, `lint`, `test`, or `build` scripts only when requested. TypeScript, ESLint, test, and generic command failures are normalized into clickable diagnostics. Clicking a file diagnostic opens Monaco at its line and column. **Explain** and **Fix** send the diagnostic to Coding; **Create Spec** creates a persistent remediation workflow.
+
+## Coding Attachments and Screenshots
+Use the paperclip in Coding to attach up to ten files, or paste screenshots directly into the chat input. IUMAN extracts local context from source/text files, JSON/YAML, logs, CSV, PDF, DOCX, XLS/XLSX, and other supported formats. Binary files remain metadata-only.
+
+Images are previewed locally and analyzed with an installed vision-capable Ollama model, preferring `gemma3:4b`. Image analysis transcribes visible text and error messages, then describes UI state, layouts, diagrams, and visual defects before the Coding router switches back to the appropriate coding model. Up to four images and 50 MB total attachments are accepted per message; extracted context is capped before reaching the model.
 
 ## Automatic Updates
 IUMAN checks the latest stable GitHub release at startup, when the app regains focus after five minutes, and every fifteen minutes while running. When a newer version is available, an **Upgrade to x.y.z** button appears beside the IUMAN logo in the title bar. Clicking it:
@@ -305,9 +319,12 @@ src/
 ├── main/
 │   ├── agent/          # Agent loop, Skills, and Sub-agent delegation
 │   ├── agents/         # Trusted Skill and Sub-agent configuration
+│   ├── attachments/    # Local document extraction and image analysis
 │   ├── backends/       # Ollama, llama.cpp, vLLM, Hugging Face
 │   ├── checkpoints/    # Diff application, snapshots, and rollback
 │   ├── engine/         # Streaming inference manager
+│   ├── git/            # Repository status, diffs, branches, and commits
+│   ├── diagnostics/    # Typecheck, lint, test, and build problem parsing
 │   ├── hooks/          # Trusted event automation and run journal
 │   ├── mcp/            # Trusted MCP clients, transports, and dynamic tools
 │   ├── routing/        # Model router and adaptive statistics

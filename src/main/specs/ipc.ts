@@ -320,6 +320,21 @@ export function registerSpecIpcHandlers(): void {
     }
   })
 
+  ipcMain.handle('specs:addDiagnosticToActiveTask', async (_event, context: string) => {
+    try {
+      const workspace = requireWorkspace()
+      const summaries = await specManager.list(workspace)
+      for (const summary of summaries) {
+        const spec = await specManager.get(workspace, summary.id)
+        const task = spec.tasks.find(item => item.status === 'in_progress' || item.status === 'paused')
+        if (task) return { success: true, spec: await specManager.appendTaskContext(workspace, spec.id, task.id, String(context)) }
+      }
+      throw new Error('No active or paused Spec task is available')
+    } catch (error) {
+      return { success: false, error: (error as Error).message }
+    }
+  })
+
   ipcMain.handle('specs:pendingConfirmation', async () => ({
     confirmation: [...pendingConfirmations.values()][0]?.payload || null
   }))

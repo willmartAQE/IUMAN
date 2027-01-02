@@ -41,6 +41,9 @@ try {
   assert.equal(spec.tasks[0].description, 'Add semantic version comparison.')
   spec = await manager.approve(root, created.id, 'tasks')
   assert.equal(spec.phase, 'execution')
+  spec = await manager.appendTaskContext(root, created.id, 'T1', 'Diagnostic: src/updater.ts has a failing edge case.')
+  assert.match(spec.tasks[0].description, /failing edge case/)
+  assert.match(spec.tasksDocument, /failing edge case/)
 
   const checkpointManager = new CheckpointManager(join(root, '.checkpoint-test'))
   const implementationPath = join(root, 'implementation.ts')

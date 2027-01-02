@@ -5,6 +5,7 @@ import type { McpConfigFile, McpConfigurationResult, McpServerStatus } from '@sh
 import type { HookEvent, HooksConfigFile, HooksConfigurationResult, HookStatus } from '@shared/hooks'
 import type { AgentExtensionsConfiguration, SkillsConfigFile, SubagentsConfigFile } from '@shared/agents'
 import type { ValidationCommand, ValidationConfig, ValidationConfigurationResult } from '@shared/validation'
+import type { AttachmentAnalysisResult, CodingAttachment, DiagnosticsRunResult, GitWorkspaceStatus, WorkspaceDiagnostic } from '@shared/workspace'
 
 // Types
 export interface IUMANAPI {
@@ -40,6 +41,26 @@ export interface IUMANAPI {
   applyFileChanges: (request: { label?: string; changes: Array<{ path: string; content: string }> }) => Promise<{ success: boolean; checkpointId?: string; files: string[]; error?: string }>
   getLatestCheckpoint: () => Promise<{ checkpoint: { id: string; label: string; createdAt: number; fileCount: number } | null }>
   undoLastCheckpoint: () => Promise<{ success: boolean; files: string[]; error?: string }>
+  // Coding attachments
+  selectCodingAttachments: () => Promise<{ success: boolean; attachments: CodingAttachment[]; error?: string }>
+  processClipboardImage: (request: { name?: string; mimeType: string; dataBase64: string }) => Promise<{ success: boolean; attachment?: CodingAttachment; error?: string }>
+  analyzeCodingImages: (prompt: string, attachments: CodingAttachment[]) => Promise<AttachmentAnalysisResult>
+  // Git
+  getGitStatus: () => Promise<GitWorkspaceStatus>
+  getGitDiff: (path?: string, staged?: boolean) => Promise<{ success: boolean; diff: string; error?: string }>
+  stageGitFiles: (paths: string[]) => Promise<{ success: boolean; status?: GitWorkspaceStatus; error?: string }>
+  unstageGitFiles: (paths: string[]) => Promise<{ success: boolean; status?: GitWorkspaceStatus; error?: string }>
+  commitGitChanges: (message: string) => Promise<{ success: boolean; status?: GitWorkspaceStatus; error?: string }>
+  createGitBranch: (name: string) => Promise<{ success: boolean; status?: GitWorkspaceStatus; error?: string }>
+  checkoutGitBranch: (name: string) => Promise<{ success: boolean; status?: GitWorkspaceStatus; error?: string }>
+  pushGitBranch: () => Promise<{ success: boolean; status?: GitWorkspaceStatus; error?: string }>
+  pullGitBranch: () => Promise<{ success: boolean; status?: GitWorkspaceStatus; error?: string }>
+  discardGitFile: (path: string) => Promise<{ success: boolean; status?: GitWorkspaceStatus; checkpointId?: string; error?: string }>
+  // Diagnostics
+  getDiagnostics: () => Promise<{ diagnostics: WorkspaceDiagnostic[] }>
+  runDiagnostics: (mode: 'problems' | 'tests' | 'build') => Promise<DiagnosticsRunResult>
+  cancelDiagnostics: () => Promise<{ success: boolean }>
+  onDiagnosticsProgress: (callback: (data: { mode: string; message: string }) => void) => () => void
   // Shell
   runCommand: (command: string, timeout?: number) => Promise<{ success: boolean; data?: { stdout: string; stderr: string }; error?: string }>
   openExternal: (url: string) => Promise<{ success: boolean }>
@@ -121,6 +142,7 @@ export interface IUMANAPI {
   generateSpecDocument: (request: { id: string; type: SpecDocumentType }) => Promise<{ success: boolean; spec?: SpecData; error?: string }>
   deleteSpec: (id: string) => Promise<{ success: boolean; error?: string }>
   executeSpecTask: (request: { specId: string; taskId: string }) => Promise<{ success: boolean; paused?: boolean; spec?: SpecData; error?: string }>
+  addDiagnosticToActiveSpecTask: (context: string) => Promise<{ success: boolean; spec?: SpecData; error?: string }>
   rollbackSpecTask: (request: { specId: string; taskId: string }) => Promise<{ success: boolean; spec?: SpecData; files: string[]; error?: string }>
   recoverSpec: (request: { specId: string; action: 'restore' | 'keep' }) => Promise<{ success: boolean; spec?: SpecData; files: string[]; error?: string }>
   cancelSpecOperation: () => Promise<{ success: boolean }>
@@ -315,7 +337,32 @@ contextBridge.exposeInMainWorld('iuman', {
   applyFileChanges: (request: { label?: string; changes: Array<{ path: string; content: string }> }) => ipcRenderer.invoke('files:applyChanges', request),
   getLatestCheckpoint: () => ipcRenderer.invoke('checkpoints:latest'),
   undoLastCheckpoint: () => ipcRenderer.invoke('checkpoints:undoLast'),
-  
+
+  // Coding attachments
+  selectCodingAttachments: () => ipcRenderer.invoke('attachments:select'),
+  processClipboardImage: (request: { name?: string; mimeType: string; dataBase64: string }) => ipcRenderer.invoke('attachments:clipboardImage', request),
+  analyzeCodingImages: (prompt: string, attachments: CodingAttachment[]) => ipcRenderer.invoke('attachments:analyzeImages', prompt, attachments),
+  // Git
+  getGitStatus: () => ipcRenderer.invoke('git:status'),
+  getGitDiff: (path?: string, staged?: boolean) => ipcRenderer.invoke('git:diff', path, staged),
+  stageGitFiles: (paths: string[]) => ipcRenderer.invoke('git:stage', paths),
+  unstageGitFiles: (paths: string[]) => ipcRenderer.invoke('git:unstage', paths),
+  commitGitChanges: (message: string) => ipcRenderer.invoke('git:commit', message),
+  createGitBranch: (name: string) => ipcRenderer.invoke('git:createBranch', name),
+  checkoutGitBranch: (name: string) => ipcRenderer.invoke('git:checkoutBranch', name),
+  pushGitBranch: () => ipcRenderer.invoke('git:push'),
+  pullGitBranch: () => ipcRenderer.invoke('git:pull'),
+  discardGitFile: (path: string) => ipcRenderer.invoke('git:discard', path),
+  // Diagnostics
+  getDiagnostics: () => ipcRenderer.invoke('diagnostics:get'),
+  runDiagnostics: (mode: 'problems' | 'tests' | 'build') => ipcRenderer.invoke('diagnostics:run', mode),
+  cancelDiagnostics: () => ipcRenderer.invoke('diagnostics:cancel'),
+  onDiagnosticsProgress: (cb: (data: { mode: string; message: string }) => void) => {
+    const handler = (_event: unknown, data: { mode: string; message: string }) => cb(data)
+    ipcRenderer.on('diagnostics:progress', handler)
+    return () => ipcRenderer.removeListener('diagnostics:progress', handler)
+  },
+
   // Shell
   runCommand: (cmd: string, timeout?: number) => ipcRenderer.invoke('shell:runCommand', cmd, timeout),
   openExternal: (url: string) => ipcRenderer.invoke('shell:openExternal', url),
@@ -408,6 +455,7 @@ contextBridge.exposeInMainWorld('iuman', {
   generateSpecDocument: (request: { id: string; type: SpecDocumentType }) => ipcRenderer.invoke('specs:generate', request),
   deleteSpec: (id: string) => ipcRenderer.invoke('specs:delete', id),
   executeSpecTask: (request: { specId: string; taskId: string }) => ipcRenderer.invoke('specs:executeTask', request),
+  addDiagnosticToActiveSpecTask: (context: string) => ipcRenderer.invoke('specs:addDiagnosticToActiveTask', context),
   rollbackSpecTask: (request: { specId: string; taskId: string }) => ipcRenderer.invoke('specs:rollbackTask', request),
   recoverSpec: (request: { specId: string; action: 'restore' | 'keep' }) => ipcRenderer.invoke('specs:recover', request),
   cancelSpecOperation: () => ipcRenderer.invoke('specs:cancel'),

@@ -146,11 +146,13 @@ interface AppState {
   // Editor: file aperti
   openFiles: OpenFile[]
   activeFilePath: string | null
+  editorLocation: { path: string; line: number; column: number; requestId: number } | null
   openFile: (file: OpenFile) => void
   closeFile: (path: string) => void
   setActiveFile: (path: string | null) => void
   updateFileContent: (path: string, content: string) => void
   markFileDirty: (path: string, isDirty: boolean) => void
+  setEditorLocation: (path: string, line?: number, column?: number) => void
 
   // Documento modalità Scrittura (resta in memoria cambiando modalità)
   writingTitle: string
@@ -240,6 +242,7 @@ export const useAppStore = create<AppState>()(
   // Editor state
   openFiles: [],
   activeFilePath: null,
+  editorLocation: null,
 
   openFile: (file) => set((state) => {
     const existing = state.openFiles.find(f => f.path === file.path)
@@ -274,6 +277,11 @@ export const useAppStore = create<AppState>()(
       f.path === path ? { ...f, isDirty } : f
     )
   })),
+
+  setEditorLocation: (path, line = 1, column = 1) => set({
+    activeFilePath: path,
+    editorLocation: { path, line: Math.max(1, line), column: Math.max(1, column), requestId: Date.now() }
+  }),
 
   // Documento Scrittura: vive nello store globale, quindi non viene perso
   // quando il pannello viene smontato passando a Coding o Browser.

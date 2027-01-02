@@ -1,162 +1,168 @@
 import { useAppStore } from '../../store'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Terminal } from 'xterm'
 import { FitAddon } from '@xterm/addon-fit'
+import type { GitFileChange, GitWorkspaceStatus, WorkspaceDiagnostic } from '@shared/workspace'
 import 'xterm/css/xterm.css'
 
-/**
- * Pannello destro: terminale integrato.
- */
-export function PanelRight(): JSX.Element {
-  const { workspacePath } = useAppStore()
+type RightPanelTab = 'terminal' | 'git' | 'problems'
 
+function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, `'"'"'`)}'`
+}
+
+export function PanelRight(): JSX.Element {
+  const [tab, setTab] = useState<RightPanelTab>('terminal')
+  const tabs: Array<{ id: RightPanelTab; label: string }> = [
+    { id: 'terminal', label: '⌨ Terminal' },
+    { id: 'git', label: '⑂ Git' },
+    { id: 'problems', label: '⚠ Problems' }
+  ]
   return (
     <div className="flex flex-col h-full bg-lg-surface">
-      {/* Header */}
-      <div className="flex items-center justify-between px-3 py-2 border-b border-lg-border flex-shrink-0">
-        <span className="text-xs font-medium text-lg-text-dim">⌨️ Terminal</span>
+      <div className="flex items-center border-b border-lg-border flex-shrink-0">
+        {tabs.map(item => <button key={item.id} onClick={() => setTab(item.id)} className={`flex-1 px-2 py-2 text-[10px] font-medium border-b-2 ${tab === item.id ? 'text-lg-accent border-lg-accent bg-lg-bg' : 'text-lg-text-dim border-transparent hover:text-lg-text'}`}>{item.label}</button>)}
       </div>
-
-      {/* Terminale */}
-      <div className="flex-1 overflow-hidden">
-        <TerminalPanel />
+      <div className="flex-1 min-h-0 overflow-hidden">
+        <div className={tab === 'terminal' ? 'h-full' : 'hidden'}><TerminalPanel /></div>
+        {tab === 'git' && <GitPanel />}
+        {tab === 'problems' && <ProblemsPanel />}
       </div>
     </div>
   )
 }
 
-/**
- * Terminale reale con xterm.js + node-pty
- */
+function GitPanel(): JSX.Element {
+  const { workspacePath, fileTreeVersion, showToast, refreshFileTree } = useAppStore()
+  const [status, setStatus] = useState<GitWorkspaceStatus | null>(null)
+  const [selected, setSelected] = useState<GitFileChange | null>(null)
+  const [diff, setDiff] = useState('')
+  const [commitMessage, setCommitMessage] = useState('')
+  const [branchName, setBranchName] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const load = async (): Promise<void> => {
+    if (!workspacePath) return
+    setStatus(await window.iuman.getGitStatus())
+  }
+  useEffect(() => { void load() }, [workspacePath, fileTreeVersion])
+
+  const chooseFile = async (file: GitFileChange): Promise<void> => {
+    setSelected(file)
+    const result = await window.iuman.getGitDiff(file.path, file.staged && file.workingTree === ' ')
+    setDiff(result.success ? result.diff || '(No textual diff. The file may be binary.)' : result.error || 'Unable to load diff')
+  }
+  const update = (next?: GitWorkspaceStatus): void => {
+    if (next) setStatus(next)
+    else void load()
+    refreshFileTree()
+  }
+  const act = async (operation: () => Promise<{ success: boolean; status?: GitWorkspaceStatus; error?: string }>): Promise<void> => {
+    setBusy(true)
+    try {
+      const result = await operation()
+      if (!result.success) showToast(result.error || 'Git operation failed.', 'error')
+      else update(result.status)
+    } finally { setBusy(false) }
+  }
+
+  if (!workspacePath) return <EmptyRightPanel icon="⑂" message="Open a workspace to use Git." />
+  if (!status) return <EmptyRightPanel icon="…" message="Loading Git status…" />
+  if (!status.isRepository) return <EmptyRightPanel icon="⑂" message={status.error || 'Not a Git repository.'} />
+
+  return (
+    <div className="h-full flex flex-col">
+      <div className="p-2 border-b border-lg-border space-y-2">
+        <div className="flex items-center gap-2"><select value={status.branch} onChange={event => { if (window.confirm(`Switch to branch ${event.target.value}?`)) void act(() => window.iuman.checkoutGitBranch(event.target.value)) }} disabled={busy} className="flex-1 min-w-0 bg-lg-bg border border-lg-border rounded px-2 py-1 text-[10px] text-lg-text">{status.branches.map(branch => <option key={branch}>{branch}</option>)}</select><button onClick={() => void load()} className="text-xs text-lg-accent">↻</button></div>
+        <div className="flex gap-1"><input value={branchName} onChange={event => setBranchName(event.target.value)} placeholder="new branch" className="flex-1 min-w-0 bg-lg-bg border border-lg-border rounded px-2 py-1 text-[10px] text-lg-text" /><button onClick={() => void act(() => window.iuman.createGitBranch(branchName))} disabled={!branchName.trim() || busy} className="px-2 rounded bg-lg-surface2 text-[10px] text-lg-text disabled:opacity-40">Create</button></div>
+        <div className="flex gap-1"><button onClick={() => { if (window.confirm('Pull fast-forward changes from the tracked remote?')) void act(() => window.iuman.pullGitBranch()) }} disabled={busy} className="flex-1 py-1 rounded bg-lg-surface2 text-[10px] text-lg-text">Pull</button><button onClick={() => { if (window.confirm('Push this branch to its remote?')) void act(() => window.iuman.pushGitBranch()) }} disabled={busy} className="flex-1 py-1 rounded bg-lg-surface2 text-[10px] text-lg-text">Push</button></div>
+        <div className="text-[9px] text-lg-text-dim">{status.tracking || 'No upstream'} · ↑{status.ahead} ↓{status.behind}</div>
+      </div>
+      <div className="flex-1 min-h-0 overflow-y-auto">
+        {status.files.length === 0 && <p className="p-4 text-xs text-center text-lg-text-dim">Working tree clean.</p>}
+        {status.files.map(file => <button key={file.path} onClick={() => void chooseFile(file)} className={`w-full px-2 py-1.5 flex items-center gap-2 text-left border-b border-lg-border ${selected?.path === file.path ? 'bg-lg-accent/15' : 'hover:bg-lg-surface2'}`}><span className={`w-6 text-[9px] font-mono ${file.conflicted ? 'text-lg-error' : file.staged ? 'text-lg-success' : 'text-lg-warning'}`}>{file.index}{file.workingTree}</span><span className="flex-1 truncate text-[10px] text-lg-text" title={file.path}>{file.path}</span></button>)}
+      </div>
+      {selected && <div className="h-[42%] border-t border-lg-border flex flex-col"><div className="p-2 flex items-center gap-1"><button onClick={() => void act(() => selected.staged ? window.iuman.unstageGitFiles([selected.path]) : window.iuman.stageGitFiles([selected.path]))} className="px-2 py-1 rounded bg-lg-accent text-white text-[9px]">{selected.staged ? 'Unstage' : 'Stage'}</button><button onClick={() => { if (window.confirm(`Discard all changes to ${selected.path}? A checkpoint will be created.`)) void act(() => window.iuman.discardGitFile(selected.path)) }} className="px-2 py-1 rounded bg-lg-error text-white text-[9px]">Discard</button></div><pre className="flex-1 overflow-auto p-2 bg-[#0b0b0d] text-[9px] leading-4 text-lg-text-dim whitespace-pre-wrap">{diff}</pre></div>}
+      <div className="p-2 border-t border-lg-border flex gap-1"><input value={commitMessage} onChange={event => setCommitMessage(event.target.value)} placeholder="Commit message" className="flex-1 min-w-0 bg-lg-bg border border-lg-border rounded px-2 py-1 text-[10px] text-lg-text" /><button onClick={() => void act(async () => { const result = await window.iuman.commitGitChanges(commitMessage); if (result.success) setCommitMessage(''); return result })} disabled={!commitMessage.trim() || busy} className="px-2 rounded bg-lg-success text-white text-[10px] disabled:opacity-40">Commit</button></div>
+    </div>
+  )
+}
+
+function ProblemsPanel(): JSX.Element {
+  const { workspacePath, showToast, setMode, openFile, setEditorLocation } = useAppStore()
+  const [diagnostics, setDiagnostics] = useState<WorkspaceDiagnostic[]>([])
+  const [running, setRunning] = useState<string | null>(null)
+  const [progress, setProgress] = useState('')
+  useEffect(() => {
+    void window.iuman.getDiagnostics().then(result => setDiagnostics(result.diagnostics))
+    return window.iuman.onDiagnosticsProgress(data => setProgress(data.message))
+  }, [workspacePath])
+  const run = async (mode: 'problems' | 'tests' | 'build'): Promise<void> => {
+    setRunning(mode)
+    setProgress('Starting…')
+    const result = await window.iuman.runDiagnostics(mode)
+    setDiagnostics(result.diagnostics)
+    if (!result.success && result.error) showToast(result.error, 'error')
+    setRunning(null)
+    setProgress('')
+  }
+  const openProblem = async (problem: WorkspaceDiagnostic): Promise<void> => {
+    if (!problem.path) return
+    const result = await window.iuman.readFile(problem.path)
+    if (!result.success || !result.data) return showToast(result.error || 'Unable to open diagnostic file.', 'error')
+    openFile({ path: problem.path, name: problem.path.split('/').pop() || problem.path, content: result.data.content, isDirty: false })
+    setEditorLocation(problem.path, problem.line, problem.column)
+    setMode('coding')
+  }
+  const codingPrompt = (problem: WorkspaceDiagnostic, action: 'Explain' | 'Fix'): void => {
+    const location = problem.path ? `${problem.path}:${problem.line || 1}:${problem.column || 1}` : 'workspace'
+    setMode('coding')
+    setTimeout(() => {
+      window.dispatchEvent(new CustomEvent('iuman:prefill-chat', { detail: { prompt: `${action} this ${problem.source} problem at ${location}:\n\n${problem.message}\n\n${problem.raw || ''}`, autoSend: action === 'Fix' } }))
+    }, 0)
+  }
+  const createSpec = async (problem: WorkspaceDiagnostic): Promise<void> => {
+    const result = await window.iuman.createSpec({ name: `Fix ${problem.code || problem.source} problem`, description: `Resolve this diagnostic and add regression verification.\n\nPath: ${problem.path || 'workspace'}\nLocation: ${problem.line || 1}:${problem.column || 1}\nSource: ${problem.source}\nMessage: ${problem.message}\n\n${problem.raw || ''}` })
+    if (!result.success) showToast(result.error || 'Unable to create Spec.', 'error')
+    else { setMode('specs'); showToast('Created a Spec from the diagnostic.', 'success') }
+  }
+  const addToTask = async (problem: WorkspaceDiagnostic): Promise<void> => {
+    const result = await window.iuman.addDiagnosticToActiveSpecTask([
+      `Diagnostic from ${problem.source}${problem.code ? ` (${problem.code})` : ''}:`,
+      `- Path: ${problem.path || 'workspace'}${problem.line ? `:${problem.line}:${problem.column || 1}` : ''}`,
+      `- Message: ${problem.message}`,
+      problem.raw ? `- Raw output: ${problem.raw}` : ''
+    ].filter(Boolean).join('\n'))
+    if (!result.success) showToast(result.error || 'Unable to add diagnostic to the active task.', 'error')
+    else showToast('Diagnostic added to the active Spec task.', 'success')
+  }
+  if (!workspacePath) return <EmptyRightPanel icon="⚠" message="Open a workspace to run diagnostics." />
+  return <div className="h-full flex flex-col"><div className="p-2 border-b border-lg-border flex gap-1"><button onClick={() => void run('problems')} disabled={Boolean(running)} className="flex-1 py-1 rounded bg-lg-accent text-white text-[9px] disabled:opacity-40">Typecheck + Lint</button><button onClick={() => void run('tests')} disabled={Boolean(running)} className="px-2 py-1 rounded bg-lg-surface2 text-[9px] text-lg-text disabled:opacity-40">Tests</button><button onClick={() => void run('build')} disabled={Boolean(running)} className="px-2 py-1 rounded bg-lg-surface2 text-[9px] text-lg-text disabled:opacity-40">Build</button>{running && <button onClick={() => void window.iuman.cancelDiagnostics()} className="px-2 py-1 rounded bg-lg-error text-white text-[9px]">Stop</button>}</div>{progress && <div className="px-2 py-1 text-[9px] text-lg-warning border-b border-lg-border">{progress}</div>}<div className="flex-1 overflow-y-auto">{diagnostics.length === 0 && <p className="p-4 text-center text-xs text-lg-text-dim">No diagnostics. Run a check to refresh.</p>}{diagnostics.map(problem => <div key={problem.id} className="p-2 border-b border-lg-border hover:bg-lg-surface2"><button onClick={() => void openProblem(problem)} className="w-full text-left"><div className="flex items-start gap-2"><span className={problem.severity === 'error' ? 'text-lg-error' : problem.severity === 'warning' ? 'text-lg-warning' : 'text-lg-accent'}>{problem.severity === 'error' ? '●' : '▲'}</span><div className="min-w-0"><div className="text-[10px] text-lg-text">{problem.message}</div><div className="mt-1 text-[9px] font-mono text-lg-text-dim truncate">{problem.path || problem.source}{problem.line ? `:${problem.line}:${problem.column || 1}` : ''} {problem.code || ''}</div></div></div></button><div className="mt-2 flex gap-1"><button onClick={() => codingPrompt(problem, 'Explain')} className="px-2 py-0.5 rounded bg-lg-surface text-[9px] text-lg-text">Explain</button><button onClick={() => codingPrompt(problem, 'Fix')} className="px-2 py-0.5 rounded bg-lg-accent text-[9px] text-white">Fix</button><button onClick={() => void createSpec(problem)} className="px-2 py-0.5 rounded bg-lg-surface text-[9px] text-lg-text">Create Spec</button><button onClick={() => void addToTask(problem)} className="px-2 py-0.5 rounded bg-lg-surface text-[9px] text-lg-text">Add to Task</button></div></div>)}</div></div>
+}
+
+function EmptyRightPanel({ icon, message }: { icon: string; message: string }): JSX.Element {
+  return <div className="h-full flex flex-col items-center justify-center p-4 text-center"><div className="text-2xl opacity-50">{icon}</div><p className="mt-2 text-xs text-lg-text-dim">{message}</p></div>
+}
+
 function TerminalPanel(): JSX.Element {
   const { workspacePath } = useAppStore()
   const terminalRef = useRef<HTMLDivElement>(null)
   const xtermRef = useRef<Terminal | null>(null)
   const fitAddonRef = useRef<FitAddon | null>(null)
   const terminalIdRef = useRef<string>(`terminal-${Date.now()}`)
-
   useEffect(() => {
     if (!terminalRef.current || xtermRef.current) return
-
-    // Crea istanza xterm
-    const xterm = new Terminal({
-      theme: {
-        background: '#1e1e1e',
-        foreground: '#d4d4d4',
-        cursor: '#ffffff',
-        cursorAccent: '#1e1e1e',
-        selectionBackground: '#264f78',
-        black: '#000000',
-        red: '#cd3131',
-        green: '#0dbc79',
-        yellow: '#e5e510',
-        blue: '#2472c8',
-        magenta: '#bc3fbc',
-        cyan: '#11a8cd',
-        white: '#e5e5e5',
-        brightBlack: '#666666',
-        brightRed: '#f14c4c',
-        brightGreen: '#23d18b',
-        brightYellow: '#f5f543',
-        brightBlue: '#3b8eea',
-        brightMagenta: '#d670d6',
-        brightCyan: '#29b8db',
-        brightWhite: '#e5e5e5'
-      },
-      fontFamily: 'Menlo, Monaco, "Courier New", monospace',
-      fontSize: 13,
-      lineHeight: 1.2,
-      cursorBlink: true,
-      cursorStyle: 'block',
-      scrollback: 5000,
-      allowTransparency: false
-    })
-
-    const fitAddon = new FitAddon()
-    xterm.loadAddon(fitAddon)
-    xterm.open(terminalRef.current)
-    
-    // Fit dopo un breve delay per assicurare il rendering
-    setTimeout(() => fitAddon.fit(), 100)
-
-    xtermRef.current = xterm
-    fitAddonRef.current = fitAddon
-
-    // Registra i listener PRIMA di creare la sessione, così non perdiamo
-    // banner e prompt iniziali inviati immediatamente dal main process.
-    const unsubData = window.iuman.onTerminalData((id, data) => {
-      if (id === terminalIdRef.current && xtermRef.current) {
-        xtermRef.current.write(data)
-      }
-    })
-
-    const unsubExit = window.iuman.onTerminalExit((id, code) => {
-      if (id === terminalIdRef.current) {
-        xtermRef.current?.write(`\r\n[Process exited with code ${code}]\r\n`)
-      }
-    })
-
-    // Crea il terminale nel main process dopo aver registrato i listener.
-    window.iuman.createTerminal(terminalIdRef.current, workspacePath || undefined)
-
-    // Invia input al backend
-    xterm.onData((data) => {
-      window.iuman.writeTerminal(terminalIdRef.current, data)
-    })
-
-    // Resize handler
-    const handleResize = () => {
-      if (fitAddonRef.current && xtermRef.current) {
-        fitAddonRef.current.fit()
-        const dims = fitAddonRef.current.proposeDimensions()
-        if (dims) {
-          window.iuman.resizeTerminal(terminalIdRef.current, dims.cols, dims.rows)
-        }
-      }
-    }
-
-    const resizeObserver = new ResizeObserver(handleResize)
-    resizeObserver.observe(terminalRef.current)
-
-    return () => {
-      unsubData()
-      unsubExit()
-      resizeObserver.disconnect()
-      window.iuman.destroyTerminal(terminalIdRef.current)
-      xterm.dispose()
-      xtermRef.current = null
-    }
+    const xterm = new Terminal({ theme: { background: '#1e1e1e', foreground: '#d4d4d4', cursor: '#ffffff', cursorAccent: '#1e1e1e', selectionBackground: '#264f78', black: '#000000', red: '#cd3131', green: '#0dbc79', yellow: '#e5e510', blue: '#2472c8', magenta: '#bc3fbc', cyan: '#11a8cd', white: '#e5e5e5', brightBlack: '#666666', brightRed: '#f14c4c', brightGreen: '#23d18b', brightYellow: '#f5f543', brightBlue: '#3b8eea', brightMagenta: '#d670d6', brightCyan: '#29b8db', brightWhite: '#e5e5e5' }, fontFamily: 'Menlo, Monaco, "Courier New", monospace', fontSize: 13, lineHeight: 1.2, cursorBlink: true, cursorStyle: 'block', scrollback: 5000 })
+    const fitAddon = new FitAddon(); xterm.loadAddon(fitAddon); xterm.open(terminalRef.current); setTimeout(() => fitAddon.fit(), 100)
+    xtermRef.current = xterm; fitAddonRef.current = fitAddon
+    const unsubData = window.iuman.onTerminalData((id, data) => { if (id === terminalIdRef.current) xtermRef.current?.write(data) })
+    const unsubExit = window.iuman.onTerminalExit((id, code) => { if (id === terminalIdRef.current) xtermRef.current?.write(`\r\n[Process exited with code ${code}]\r\n`) })
+    void window.iuman.createTerminal(terminalIdRef.current, workspacePath || undefined)
+    xterm.onData(data => { void window.iuman.writeTerminal(terminalIdRef.current, data) })
+    const handleResize = (): void => { fitAddonRef.current?.fit(); const dims = fitAddonRef.current?.proposeDimensions(); if (dims) void window.iuman.resizeTerminal(terminalIdRef.current, dims.cols, dims.rows) }
+    const resizeObserver = new ResizeObserver(handleResize); resizeObserver.observe(terminalRef.current)
+    return () => { unsubData(); unsubExit(); resizeObserver.disconnect(); void window.iuman.destroyTerminal(terminalIdRef.current); xterm.dispose(); xtermRef.current = null }
   }, [])
-
-  // Aggiorna cwd quando workspace cambia
-  useEffect(() => {
-    if (workspacePath && xtermRef.current) {
-      window.iuman.writeTerminal(terminalIdRef.current, `cd "${workspacePath}"\n`)
-    }
-  }, [workspacePath])
-
-  return (
-    <div className="flex flex-col h-full">
-      {/* Toolbar terminale */}
-      <div className="flex items-center justify-between px-3 py-1.5 border-b border-lg-border flex-shrink-0">
-        <span className="text-[10px] text-lg-text-dim font-mono">zsh</span>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => {
-              if (xtermRef.current) {
-                xtermRef.current.clear()
-              }
-            }}
-            className="text-[10px] text-lg-text-dim hover:text-lg-text transition-colors"
-            title="Clear"
-          >
-            🗑️
-          </button>
-        </div>
-      </div>
-
-      {/* Area terminale */}
-      <div ref={terminalRef} className="flex-1 bg-[#0d0d0f] p-2" />
-    </div>
-  )
+  useEffect(() => { if (workspacePath && xtermRef.current) void window.iuman.writeTerminal(terminalIdRef.current, `cd ${shellQuote(workspacePath)}\n`) }, [workspacePath])
+  return <div className="flex flex-col h-full"><div className="flex items-center justify-between px-3 py-1.5 border-b border-lg-border"><span className="text-[10px] text-lg-text-dim font-mono">zsh</span><button onClick={() => xtermRef.current?.clear()} className="text-[10px] text-lg-text-dim hover:text-lg-text" title="Clear">🗑️</button></div><div ref={terminalRef} className="flex-1 bg-[#0d0d0f] p-2" /></div>
 }

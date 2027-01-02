@@ -3,8 +3,9 @@ import { CodeEditor } from '../editor/CodeEditor'
 import { BrowserPanel } from './BrowserPanel'
 import { WritingPanel } from './WritingPanel'
 import { SpecsPanel } from './SpecsPanel'
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useRef, type ClipboardEvent } from 'react'
 import { DiffReviewDialog, ConfirmationDialog } from '../dialogs/ReviewDialogs'
+import type { CodingAttachment } from '@shared/workspace'
 
 /**
  * Pannello centrale: cambia contenuto in base alla modalità
@@ -29,7 +30,7 @@ export function PanelCenter(): JSX.Element {
  * Modalità Coding: Editor + Chat
  */
 function CodingPanel(): JSX.Element {
-  const { openFiles, activeFilePath, closeFile, setActiveFile, updateFileContent, engineStatus, workspacePath } = useAppStore()
+  const { openFiles, activeFilePath, editorLocation, closeFile, setActiveFile, updateFileContent, engineStatus, workspacePath } = useAppStore()
 
   const activeFile = openFiles.find(f => f.path === activeFilePath)
   const hasOpenFiles = openFiles.length > 0
@@ -94,6 +95,7 @@ function CodingPanel(): JSX.Element {
             filePath={activeFile.path}
             content={activeFile.content}
             onChange={(content) => updateFileContent(activeFile.path, content)}
+            revealLocation={editorLocation?.path === activeFile.path ? editorLocation : null}
           />
           {/* Toolbar editor */}
           <div className="absolute top-2 right-2 flex items-center gap-2">
@@ -146,6 +148,9 @@ function ChatPanel({ activeFile }: { activeFile?: { path: string; name: string; 
   const [toolCalls, setToolCalls] = useState<Array<{ name: string; args: Record<string, unknown>; status: 'pending' | 'running' | 'done' | 'error'; result?: unknown; output?: string }>>([])
   const [pendingConfirmation, setPendingConfirmation] = useState<{ requestId: string; toolName: string; args: Record<string, unknown> } | null>(null)
   const [pendingGeneratedChanges, setPendingGeneratedChanges] = useState<Array<{ path: string; content: string; originalContent: string }> | null>(null)
+  const [attachments, setAttachments] = useState<CodingAttachment[]>([])
+  const [isProcessingAttachments, setIsProcessingAttachments] = useState(false)
+  const [pendingAutoSend, setPendingAutoSend] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   // Ref sempre aggiornato sincronicamente: evita che onChatComplete legga
   // un valore "stale" di streamingContent quando chat:token e chat:complete
@@ -325,8 +330,54 @@ function ChatPanel({ activeFile }: { activeFile?: { path: string; name: string; 
     setPendingGeneratedChanges(null)
   }, [pendingGeneratedChanges, refreshFileTree, showToast])
 
+  const addAttachments = useCallback((items: CodingAttachment[]) => {
+    setAttachments(current => {
+      const merged = [...current]
+      for (const item of items) if (!merged.some(existing => existing.id === item.id)) merged.push(item)
+      return merged.slice(0, 10)
+    })
+  }, [])
+
+  const handleSelectAttachments = useCallback(async (): Promise<void> => {
+    setIsProcessingAttachments(true)
+    try {
+      const result = await window.iuman.selectCodingAttachments()
+      if (!result.success) showToast(result.error || 'Unable to attach files.', 'error')
+      else addAttachments(result.attachments)
+    } finally { setIsProcessingAttachments(false) }
+  }, [addAttachments, showToast])
+
+  const handlePaste = useCallback(async (event: ClipboardEvent<HTMLTextAreaElement>): Promise<void> => {
+    const imageFiles = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'))
+    if (imageFiles.length === 0) return
+    event.preventDefault()
+    setIsProcessingAttachments(true)
+    try {
+      const processed: CodingAttachment[] = []
+      for (const file of imageFiles.slice(0, 4)) {
+        const dataBase64 = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader()
+          reader.onerror = () => reject(reader.error)
+          reader.onload = () => resolve(String(reader.result).split(',')[1] || '')
+          reader.readAsDataURL(file)
+        })
+        const result = await window.iuman.processClipboardImage({
+          name: file.name || `screenshot-${Date.now()}.png`,
+          mimeType: file.type || 'image/png',
+          dataBase64
+        })
+        if (!result.success || !result.attachment) throw new Error(result.error || 'Unable to process pasted image')
+        processed.push(result.attachment)
+      }
+      addAttachments(processed)
+      showToast(`Attached ${processed.length} pasted image${processed.length === 1 ? '' : 's'}.`, 'success')
+    } catch (error) {
+      showToast((error as Error).message, 'error')
+    } finally { setIsProcessingAttachments(false) }
+  }, [addAttachments, showToast])
+
   const handleSend = useCallback(async (): Promise<void> => {
-    if (!input.trim() || isLoading) return
+    if ((!input.trim() && attachments.length === 0) || isLoading || isProcessingAttachments) return
     if (!workspacePath) {
       showToast('Open a folder in the left file tree before starting a Coding task.', 'warning')
       return
@@ -339,10 +390,12 @@ function ChatPanel({ activeFile }: { activeFile?: { path: string; name: string; 
       conversationId = await createConversation()
     }
 
+    const userPrompt = input.trim() || 'Analyze the attached files and explain the relevant findings.'
+    const attachedNames = attachments.map(attachment => attachment.name)
     const userMessage: ChatMessage = {
       id: crypto.randomUUID(),
       role: 'user',
-      content: input.trim(),
+      content: attachedNames.length > 0 ? `${userPrompt}\n\n📎 ${attachedNames.join(', ')}` : userPrompt,
       timestamp: Date.now()
     }
 
@@ -366,12 +419,36 @@ function ChatPanel({ activeFile }: { activeFile?: { path: string; name: string; 
 
     // Aggiungi il messaggio utente alla conversazione
     await addMessage(conversationId, userMessage)
+    const submittedAttachments = [...attachments]
     setInput('')
+    setAttachments([])
     setIsLoading(true)
     streamingContentRef.current = ''
     setStreamingContent('')
 
     try {
+      let attachmentContext = ''
+      if (submittedAttachments.length > 0) {
+        const textSections = submittedAttachments
+          .filter(attachment => attachment.kind !== 'image')
+          .map(attachment => attachment.context)
+        const imageResult = await window.iuman.analyzeCodingImages(userPrompt, submittedAttachments)
+        if (!imageResult.success && submittedAttachments.some(attachment => attachment.kind === 'image')) {
+          throw new Error(imageResult.error || 'Unable to analyze image attachment')
+        }
+        const sections = [...textSections, imageResult.context].filter(Boolean)
+        let used = 0
+        attachmentContext = sections.map(section => {
+          const remaining = 16000 - used
+          if (remaining <= 0) return ''
+          const visible = section.slice(0, remaining)
+          used += visible.length
+          return visible
+        }).filter(Boolean).join('\n\n')
+      }
+      const agentPrompt = attachmentContext
+        ? `${userPrompt}\n\nATTACHMENT CONTEXT (local extraction/vision):\n${attachmentContext}`
+        : userPrompt
       // Le pagine HTML complete vengono generate in una singola risposta
       // streammata e autosufficiente: evita tool call JSON enormi e round
       // agentici multipli con Qwen4.
@@ -382,7 +459,7 @@ function ChatPanel({ activeFile }: { activeFile?: { path: string; name: string; 
         && /\b(?:index\.html|html\s+page|web\s*site|website|pagina\s+html|sito\s+web)\b/i.test(normalizedPrompt)
       const isWebsiteGeneration = isNewWebsiteRequest || isHtmlRewriteRequest
       if (isWebsiteGeneration) {
-        let websitePrompt = userMessage.content
+        let websitePrompt = agentPrompt
         if (isHtmlRewriteRequest) {
           const currentConversation = useAppStore.getState().conversations.find(conversation => conversation.id === conversationId)
           const originalRequest = [...(currentConversation?.messages || [])]
@@ -407,7 +484,10 @@ function ChatPanel({ activeFile }: { activeFile?: { path: string; name: string; 
       const updatedConversation = useAppStore.getState().conversations.find(c => c.id === conversationId)
       const history = (updatedConversation?.messages || [])
         .filter(m => m.role !== 'system')
-        .map(m => ({ role: m.role as 'user' | 'assistant', content: m.content }))
+        .map(m => ({
+          role: m.role as 'user' | 'assistant',
+          content: m.id === userMessage.id ? agentPrompt : m.content
+        }))
 
       const editorState = useAppStore.getState()
       const currentActiveFile = editorState.openFiles.find(f => f.path === editorState.activeFilePath)
@@ -426,9 +506,28 @@ function ChatPanel({ activeFile }: { activeFile?: { path: string; name: string; 
       })
     } catch (e) {
       console.error(e)
+      if (submittedAttachments.length > 0) setAttachments(submittedAttachments)
+      showToast((e as Error).message || 'The task was not completed.', 'error')
       setIsLoading(false)
     }
-  }, [input, isLoading, engineStatus, workspacePath, showToast, activeConversationId, createConversation, addMessage])
+  }, [input, attachments, isLoading, isProcessingAttachments, engineStatus, workspacePath, showToast, activeConversationId, createConversation, addMessage])
+
+  useEffect(() => {
+    const listener = (event: Event): void => {
+      const detail = (event as CustomEvent<{ prompt?: string; autoSend?: boolean }>).detail
+      if (!detail?.prompt) return
+      setInput(detail.prompt)
+      setPendingAutoSend(Boolean(detail.autoSend))
+    }
+    window.addEventListener('iuman:prefill-chat', listener)
+    return () => window.removeEventListener('iuman:prefill-chat', listener)
+  }, [])
+
+  useEffect(() => {
+    if (!pendingAutoSend || !input.trim() || isLoading) return
+    setPendingAutoSend(false)
+    void handleSend()
+  }, [handleSend, input, isLoading, pendingAutoSend])
 
   const handleStop = useCallback(async (): Promise<void> => {
     await Promise.all([
@@ -716,12 +815,25 @@ function ChatPanel({ activeFile }: { activeFile?: { path: string; name: string; 
               </button>
             </div>
           )}
+          {attachments.length > 0 && (
+            <div className="flex flex-wrap gap-2 mb-2">
+              {attachments.map(attachment => (
+                <div key={attachment.id} className="flex items-center gap-2 max-w-[220px] px-2 py-1 rounded-lg border border-lg-border bg-lg-surface2">
+                  {attachment.previewDataUrl ? <img src={attachment.previewDataUrl} alt="" className="w-8 h-8 rounded object-cover" /> : <span className="text-lg">📄</span>}
+                  <div className="min-w-0"><div className="text-[10px] text-lg-text truncate" title={attachment.name}>{attachment.name}</div><div className="text-[9px] text-lg-text-dim">{attachment.kind} · {(attachment.size / 1024).toFixed(0)} KB</div></div>
+                  <button onClick={() => setAttachments(current => current.filter(item => item.id !== attachment.id))} className="text-xs text-lg-text-dim hover:text-lg-error">×</button>
+                </div>
+              ))}
+            </div>
+          )}
           <div className="flex items-end gap-2 bg-lg-surface rounded-xl border border-lg-border p-2">
+            <button onClick={() => void handleSelectAttachments()} disabled={isLoading || isProcessingAttachments || attachments.length >= 10} title="Attach files or images" className="px-2 py-1.5 text-sm text-lg-text-dim hover:text-lg-text disabled:opacity-40">{isProcessingAttachments ? '…' : '📎'}</button>
             <textarea
               value={input}
               onChange={(e) => setInput(e.target.value)}
+              onPaste={(event) => void handlePaste(event)}
               onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && (e.preventDefault(), handleSend())}
-              placeholder={isEngineReady ? "Type a message..." : "Configure the engine..."}
+              placeholder={isEngineReady ? "Type a message, attach files, or paste a screenshot…" : "Configure the engine..."}
               disabled={!isEngineReady}
               className="flex-1 bg-transparent text-sm text-lg-text placeholder-lg-text-dim resize-none outline-none min-h-[36px] max-h-[120px] disabled:opacity-50"
               rows={1}
@@ -729,7 +841,7 @@ function ChatPanel({ activeFile }: { activeFile?: { path: string; name: string; 
             {isLoading ? (
               <button onClick={handleStop} className="px-3 py-1.5 bg-lg-error text-white text-xs rounded-lg">⏹</button>
             ) : (
-              <button onClick={handleSend} disabled={!input.trim() || !isEngineReady} className="px-3 py-1.5 bg-lg-accent disabled:opacity-40 text-white text-xs rounded-lg">Send</button>
+              <button onClick={handleSend} disabled={(!input.trim() && attachments.length === 0) || !isEngineReady || isProcessingAttachments} className="px-3 py-1.5 bg-lg-accent disabled:opacity-40 text-white text-xs rounded-lg">Send</button>
             )}
           </div>
         </div>

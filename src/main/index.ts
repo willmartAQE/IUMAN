@@ -21,6 +21,11 @@ import { runSubagent } from './agents/runner'
 import { registerValidationIpcHandlers } from './validation/ipc'
 import { validationManager } from './validation/manager'
 import { runValidationReview } from './validation/reviewer'
+import { registerGitIpcHandlers } from './git/ipc'
+import { gitWorkspaceManager } from './git/manager'
+import { registerDiagnosticsIpcHandlers } from './diagnostics/ipc'
+import { diagnosticsManager } from './diagnostics/manager'
+import { registerAttachmentIpcHandlers } from './attachments/ipc'
 
 subagentManager.setExecutor(runSubagent)
 validationManager.setReviewer(runValidationReview)
@@ -190,6 +195,9 @@ app.whenReady().then(() => {
   registerHookIpcHandlers()
   registerAgentExtensionIpcHandlers()
   registerValidationIpcHandlers()
+  registerGitIpcHandlers()
+  registerDiagnosticsIpcHandlers()
+  registerAttachmentIpcHandlers()
   updateManager.registerIpcHandlers()
 
   const splash = createSplashWindow()
@@ -206,6 +214,7 @@ app.on('before-quit', () => {
   void mcpManager.closeAll()
   void hookManager.closeAll()
   validationManager.cancel()
+  diagnosticsManager.cancel()
 })
 
 app.on('window-all-closed', () => {

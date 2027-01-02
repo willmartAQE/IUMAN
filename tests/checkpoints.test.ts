@@ -33,6 +33,13 @@ try {
   assert.equal(await checkpoints.getLatest(workspace), null)
   assert.equal((await checkpoints.rollback(pending, workspace)).success, true)
 
+  // Captured but unchanged files do not create an Undo checkpoint.
+  await fs.writeFile(join(workspace, 'unchanged.txt'), 'same')
+  const unchanged = await checkpoints.begin(workspace, 'No effective change')
+  await checkpoints.captureFile(unchanged, 'unchanged.txt')
+  await fs.writeFile(join(workspace, 'unchanged.txt'), 'same')
+  assert.equal(await checkpoints.finalize(unchanged), false)
+
   // Undo restores an existing file exactly.
   await fs.writeFile(join(workspace, 'existing.txt'), 'original\ntext')
   const existing = await checkpoints.begin(workspace, 'Edit existing')
@@ -66,6 +73,21 @@ try {
   assert.equal((await checkpoints.undoLast(workspace)).success, true)
   assert.equal(await fs.readFile(join(workspace, 'one.txt'), 'utf8'), 'one-before')
   await assert.rejects(fs.access(join(workspace, 'two.txt')))
+
+  // Command-style workspace snapshots restore changed/deleted files and remove new files.
+  await fs.writeFile(join(workspace, 'snapshot-a.txt'), 'A-before')
+  await fs.writeFile(join(workspace, 'snapshot-b.txt'), 'B-before')
+  const commandCheckpoint = await checkpoints.begin(workspace, 'Command snapshot')
+  await checkpoints.captureFiles(commandCheckpoint, ['snapshot-a.txt', 'snapshot-b.txt'])
+  await fs.writeFile(join(workspace, 'snapshot-a.txt'), 'A-after')
+  await fs.rm(join(workspace, 'snapshot-b.txt'))
+  await fs.writeFile(join(workspace, 'snapshot-new.txt'), 'new')
+  await checkpoints.captureAbsentFiles(commandCheckpoint, ['snapshot-new.txt'])
+  await checkpoints.finalize(commandCheckpoint)
+  assert.equal((await checkpoints.undoLast(workspace)).success, true)
+  assert.equal(await fs.readFile(join(workspace, 'snapshot-a.txt'), 'utf8'), 'A-before')
+  assert.equal(await fs.readFile(join(workspace, 'snapshot-b.txt'), 'utf8'), 'B-before')
+  await assert.rejects(fs.access(join(workspace, 'snapshot-new.txt')))
 
   // A failed batch rolls back itself without consuming an older checkpoint.
   await fs.writeFile(join(workspace, 'stable.txt'), 'stable-before')

@@ -8,6 +8,17 @@ import { registerIpcHandlers } from './ipc/handlers'
 import { initDatabase, getSettings } from './database'
 import { engineManager } from './engine'
 import { updateManager } from './updater/manager'
+import { registerSpecIpcHandlers } from './specs/ipc'
+import { registerSteeringIpcHandlers } from './steering/ipc'
+import { registerMcpIpcHandlers } from './mcp/ipc'
+import { mcpManager } from './mcp/manager'
+import { registerHookIpcHandlers } from './hooks/ipc'
+import { hookManager } from './hooks/manager'
+import { registerAgentExtensionIpcHandlers } from './agents/ipc'
+import { skillManager } from './agents/skills'
+import { subagentManager } from './agents/subagents'
+import { registerValidationIpcHandlers } from './validation/ipc'
+import { validationManager } from './validation/manager'
 
 function migrateLegacyData(): void {
   try {
@@ -164,6 +175,12 @@ app.whenReady().then(() => {
 
   // Register app IPC, including secure update checks.
   registerIpcHandlers()
+  registerSpecIpcHandlers()
+  registerSteeringIpcHandlers()
+  registerMcpIpcHandlers()
+  registerHookIpcHandlers()
+  registerAgentExtensionIpcHandlers()
+  registerValidationIpcHandlers()
   updateManager.registerIpcHandlers()
 
   const splash = createSplashWindow()
@@ -177,6 +194,9 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   updateManager.stopPeriodicChecks()
+  void mcpManager.closeAll()
+  void hookManager.closeAll()
+  validationManager.cancel()
 })
 
 app.on('window-all-closed', () => {

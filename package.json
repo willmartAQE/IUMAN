@@ -18,10 +18,17 @@
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "test:checkpoints": "esbuild tests/checkpoints.test.ts --bundle --platform=node --format=esm --outfile=/tmp/iuman-checkpoints.test.mjs && node /tmp/iuman-checkpoints.test.mjs",
     "test:updater": "esbuild tests/updater.test.ts --bundle --platform=node --format=esm --outfile=/tmp/iuman-updater.test.mjs && node /tmp/iuman-updater.test.mjs",
-    "test": "npm run test:checkpoints && npm run test:updater",
+    "test:specs": "esbuild tests/specs.test.ts --bundle --platform=node --format=esm --outfile=/tmp/iuman-specs.test.mjs && node /tmp/iuman-specs.test.mjs",
+    "test:steering": "esbuild tests/steering.test.ts --bundle --platform=node --format=esm --outfile=/tmp/iuman-steering.test.mjs && node /tmp/iuman-steering.test.mjs",
+    "test:mcp": "sh -c 'trap \"rm -f .iuman-mcp.test.mjs\" EXIT; esbuild tests/mcp.test.ts --bundle --packages=external --platform=node --format=esm --outfile=.iuman-mcp.test.mjs && node .iuman-mcp.test.mjs'",
+    "test:hooks": "esbuild tests/hooks.test.ts --bundle --platform=node --format=esm --outfile=/tmp/iuman-hooks.test.mjs && node /tmp/iuman-hooks.test.mjs",
+    "test:agents": "esbuild tests/agents.test.ts --bundle --platform=node --format=esm --external:../routing/modelRouter --external:../agent/orchestrator --outfile=/tmp/iuman-agents.test.mjs && node /tmp/iuman-agents.test.mjs",
+    "test:validation": "esbuild tests/validation.test.ts --bundle --platform=node --format=esm --external:../routing/modelRouter --external:../agent/orchestrator --outfile=/tmp/iuman-validation.test.mjs && node /tmp/iuman-validation.test.mjs",
+    "test": "npm run test:checkpoints && npm run test:updater && npm run test:specs && npm run test:steering && npm run test:mcp && npm run test:hooks && npm run test:agents && npm run test:validation",
     "release:checksums": "bash scripts/create-update-checksums.sh"
   },
   "dependencies": {
+    "@modelcontextprotocol/client": "^2.6.0",
     "@xterm/addon-fit": "^0.11.0",
     "mammoth": "^1.8.0",
     "marked": "^15.0.0",

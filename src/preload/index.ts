@@ -1,4 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { SpecData, SpecDocumentType, SpecSummary, SpecTaskEvent } from '@shared/specs'
+import type { SteeringContextResult, SteeringDocument, SteeringSummary } from '@shared/steering'
+import type { McpConfigFile, McpConfigurationResult, McpServerStatus } from '@shared/mcp'
+import type { HookEvent, HooksConfigFile, HooksConfigurationResult, HookStatus } from '@shared/hooks'
+import type { AgentExtensionsConfiguration, SkillsConfigFile, SubagentsConfigFile } from '@shared/agents'
+import type { ValidationCommand, ValidationConfig, ValidationConfigurationResult } from '@shared/validation'
 
 // Types
 export interface IUMANAPI {
@@ -72,6 +78,55 @@ export interface IUMANAPI {
   clearConversationMessages: (id: string) => Promise<{ success: boolean }>
   getConversationMessages: (id: string) => Promise<{ messages: MessageData[] }>
   addConversationMessage: (conversationId: string, message: MessageData) => Promise<{ success: boolean }>
+  // Steering
+  listSteering: () => Promise<{ success: boolean; documents: SteeringSummary[]; error?: string }>
+  getSteering: (id: string) => Promise<{ success: boolean; document?: SteeringDocument; error?: string }>
+  createSteering: (title: string) => Promise<{ success: boolean; document?: SteeringDocument; error?: string }>
+  saveSteering: (document: SteeringDocument) => Promise<{ success: boolean; document?: SteeringDocument; error?: string }>
+  deleteSteering: (id: string) => Promise<{ success: boolean; error?: string }>
+  generateDefaultSteering: () => Promise<{ success: boolean; documents: SteeringDocument[]; error?: string }>
+  previewSteering: (request: { filePaths?: string[]; prompt?: string }) => Promise<{ success: boolean; context?: SteeringContextResult; error?: string }>
+  // MCP
+  getMcpConfiguration: () => Promise<{ success: boolean; configuration?: McpConfigurationResult; error?: string }>
+  saveMcpWorkspaceConfig: (config: McpConfigFile) => Promise<{ success: boolean; configuration?: McpConfigurationResult; error?: string }>
+  trustAndConnectMcp: (name: string) => Promise<{ success: boolean; servers: McpServerStatus[]; error?: string }>
+  connectMcp: (name: string) => Promise<{ success: boolean; servers: McpServerStatus[]; error?: string }>
+  disconnectMcp: (name: string) => Promise<{ success: boolean; servers: McpServerStatus[]; error?: string }>
+  // Hooks
+  getHooksConfiguration: () => Promise<{ success: boolean; configuration?: HooksConfigurationResult; error?: string }>
+  saveHooksWorkspaceConfig: (config: HooksConfigFile) => Promise<{ success: boolean; configuration?: HooksConfigurationResult; error?: string }>
+  trustHook: (id: string) => Promise<{ success: boolean; hooks: HookStatus[]; error?: string }>
+  testHookEvent: (event: HookEvent) => Promise<{ success: boolean; result?: { allowed: boolean; context: string[]; blockedBy?: string; reason?: string }; hooks: HookStatus[]; error?: string }>
+  // Skills and sub-agents
+  getAgentExtensions: () => Promise<{ success: boolean; configuration?: AgentExtensionsConfiguration; error?: string }>
+  saveWorkspaceSkills: (config: SkillsConfigFile) => Promise<{ success: boolean; configuration?: AgentExtensionsConfiguration; error?: string }>
+  saveWorkspaceAgents: (config: SubagentsConfigFile) => Promise<{ success: boolean; configuration?: AgentExtensionsConfiguration; error?: string }>
+  trustAgentExtension: (kind: 'skill' | 'subagent', id: string) => Promise<{ success: boolean; configuration?: AgentExtensionsConfiguration; error?: string }>
+  previewSkills: (prompt: string, filePaths: string[]) => Promise<{ success: boolean; context?: { content: string; activated: string[] }; error?: string }>
+  testSubagent: (id: string, task: string) => Promise<{ success: boolean; data?: unknown; error?: string }>
+  // Automatic validation
+  getValidationConfiguration: () => Promise<{ success: boolean; configuration?: ValidationConfigurationResult; error?: string }>
+  saveValidationConfiguration: (config: ValidationConfig) => Promise<{ success: boolean; configuration?: ValidationConfigurationResult; error?: string }>
+  trustValidationConfiguration: () => Promise<{ success: boolean; configuration?: ValidationConfigurationResult; error?: string }>
+  discoverValidationCommands: () => Promise<{ success: boolean; commands: ValidationCommand[]; error?: string }>
+  // Specs
+  listSpecs: () => Promise<{ success: boolean; specs: SpecSummary[]; error?: string }>
+  getSpec: (id: string) => Promise<{ success: boolean; spec?: SpecData; error?: string }>
+  createSpec: (request: { name: string; description: string }) => Promise<{ success: boolean; spec?: SpecData; error?: string }>
+  saveSpecDocument: (request: { id: string; type: SpecDocumentType; content: string }) => Promise<{ success: boolean; spec?: SpecData; error?: string }>
+  approveSpecDocument: (request: { id: string; type: SpecDocumentType }) => Promise<{ success: boolean; spec?: SpecData; error?: string }>
+  generateSpecDocument: (request: { id: string; type: SpecDocumentType }) => Promise<{ success: boolean; spec?: SpecData; error?: string }>
+  deleteSpec: (id: string) => Promise<{ success: boolean; error?: string }>
+  executeSpecTask: (request: { specId: string; taskId: string }) => Promise<{ success: boolean; paused?: boolean; spec?: SpecData; error?: string }>
+  rollbackSpecTask: (request: { specId: string; taskId: string }) => Promise<{ success: boolean; spec?: SpecData; files: string[]; error?: string }>
+  recoverSpec: (request: { specId: string; action: 'restore' | 'keep' }) => Promise<{ success: boolean; spec?: SpecData; files: string[]; error?: string }>
+  cancelSpecOperation: () => Promise<{ success: boolean }>
+  getPendingSpecConfirmation: () => Promise<{ confirmation: SpecConfirmationRequest | null }>
+  respondSpecConfirmation: (requestId: string, approved: boolean) => Promise<{ success: boolean; error?: string }>
+  onSpecGenerationToken: (callback: (data: { id: string; type: SpecDocumentType; token: string }) => void) => () => void
+  onSpecGenerationStatus: (callback: (data: { id: string; type: SpecDocumentType; status: string; error?: string }) => void) => () => void
+  onSpecTaskEvent: (channel: SpecTaskEventChannel, callback: (data: SpecTaskEvent) => void) => () => void
+  onSpecConfirmationRequest: (callback: (data: SpecConfirmationRequest) => void) => () => void
   // Agent
   executeAgent: (request: AgentRequest) => Promise<{ success: boolean; error?: string }>
   cancelAgent: () => Promise<{ success: boolean }>
@@ -158,12 +213,26 @@ export interface Qwen4Status {
 }
 export interface ConversationData { id: string; title: string; createdAt: number; updatedAt: number }
 export interface MessageData { id: string; conversationId: string; role: 'user' | 'assistant' | 'system'; content: string; timestamp: number }
+export interface SpecConfirmationRequest extends SpecTaskEvent {
+  requestId: string
+  toolName: string
+  args: Record<string, unknown>
+}
+export type SpecTaskEventChannel = 'status' | 'token' | 'toolCall' | 'toolResult' | 'toolOutput'
 export interface AgentRequest {
   history: Array<{ role: 'user' | 'assistant'; content: string }>
   editorContext?: {
     activeFile?: { path: string; content: string; isDirty: boolean }
     openFilePaths?: string[]
   }
+}
+
+const specTaskEventChannels: Record<SpecTaskEventChannel, string> = {
+  status: 'specs:taskStatus',
+  token: 'specs:taskToken',
+  toolCall: 'specs:taskToolCall',
+  toolResult: 'specs:taskToolResult',
+  toolOutput: 'specs:taskToolOutput'
 }
 
 // Expose API
@@ -293,6 +362,71 @@ contextBridge.exposeInMainWorld('iuman', {
   clearConversationMessages: (id: string) => ipcRenderer.invoke('conversations:clearMessages', id),
   getConversationMessages: (id: string) => ipcRenderer.invoke('conversations:getMessages', id),
   addConversationMessage: (conversationId: string, message: MessageData) => ipcRenderer.invoke('conversations:addMessage', conversationId, message),
+  // Steering
+  listSteering: () => ipcRenderer.invoke('steering:list'),
+  getSteering: (id: string) => ipcRenderer.invoke('steering:get', id),
+  createSteering: (title: string) => ipcRenderer.invoke('steering:create', title),
+  saveSteering: (document: SteeringDocument) => ipcRenderer.invoke('steering:save', document),
+  deleteSteering: (id: string) => ipcRenderer.invoke('steering:delete', id),
+  generateDefaultSteering: () => ipcRenderer.invoke('steering:generateDefaults'),
+  previewSteering: (request: { filePaths?: string[]; prompt?: string }) => ipcRenderer.invoke('steering:preview', request),
+  // MCP
+  getMcpConfiguration: () => ipcRenderer.invoke('mcp:getConfiguration'),
+  saveMcpWorkspaceConfig: (config: McpConfigFile) => ipcRenderer.invoke('mcp:saveWorkspaceConfig', config),
+  trustAndConnectMcp: (name: string) => ipcRenderer.invoke('mcp:trustAndConnect', name),
+  connectMcp: (name: string) => ipcRenderer.invoke('mcp:connect', name),
+  disconnectMcp: (name: string) => ipcRenderer.invoke('mcp:disconnect', name),
+  // Hooks
+  getHooksConfiguration: () => ipcRenderer.invoke('hooks:getConfiguration'),
+  saveHooksWorkspaceConfig: (config: HooksConfigFile) => ipcRenderer.invoke('hooks:saveWorkspaceConfig', config),
+  trustHook: (id: string) => ipcRenderer.invoke('hooks:trust', id),
+  testHookEvent: (event: HookEvent) => ipcRenderer.invoke('hooks:test', event),
+  // Skills and sub-agents
+  getAgentExtensions: () => ipcRenderer.invoke('extensions:getConfiguration'),
+  saveWorkspaceSkills: (config: SkillsConfigFile) => ipcRenderer.invoke('extensions:saveSkills', config),
+  saveWorkspaceAgents: (config: SubagentsConfigFile) => ipcRenderer.invoke('extensions:saveAgents', config),
+  trustAgentExtension: (kind: 'skill' | 'subagent', id: string) => ipcRenderer.invoke('extensions:trust', kind, id),
+  previewSkills: (prompt: string, filePaths: string[]) => ipcRenderer.invoke('extensions:previewSkills', prompt, filePaths),
+  testSubagent: (id: string, task: string) => ipcRenderer.invoke('extensions:testAgent', id, task),
+  // Automatic validation
+  getValidationConfiguration: () => ipcRenderer.invoke('validation:getConfiguration'),
+  saveValidationConfiguration: (config: ValidationConfig) => ipcRenderer.invoke('validation:saveConfiguration', config),
+  trustValidationConfiguration: () => ipcRenderer.invoke('validation:trust'),
+  discoverValidationCommands: () => ipcRenderer.invoke('validation:discoverCommands'),
+  // Specs
+  listSpecs: () => ipcRenderer.invoke('specs:list'),
+  getSpec: (id: string) => ipcRenderer.invoke('specs:get', id),
+  createSpec: (request: { name: string; description: string }) => ipcRenderer.invoke('specs:create', request),
+  saveSpecDocument: (request: { id: string; type: SpecDocumentType; content: string }) => ipcRenderer.invoke('specs:saveDocument', request),
+  approveSpecDocument: (request: { id: string; type: SpecDocumentType }) => ipcRenderer.invoke('specs:approve', request),
+  generateSpecDocument: (request: { id: string; type: SpecDocumentType }) => ipcRenderer.invoke('specs:generate', request),
+  deleteSpec: (id: string) => ipcRenderer.invoke('specs:delete', id),
+  executeSpecTask: (request: { specId: string; taskId: string }) => ipcRenderer.invoke('specs:executeTask', request),
+  rollbackSpecTask: (request: { specId: string; taskId: string }) => ipcRenderer.invoke('specs:rollbackTask', request),
+  recoverSpec: (request: { specId: string; action: 'restore' | 'keep' }) => ipcRenderer.invoke('specs:recover', request),
+  cancelSpecOperation: () => ipcRenderer.invoke('specs:cancel'),
+  getPendingSpecConfirmation: () => ipcRenderer.invoke('specs:pendingConfirmation'),
+  respondSpecConfirmation: (requestId: string, approved: boolean) => ipcRenderer.invoke('specs:confirmationResponse', requestId, approved),
+  onSpecGenerationToken: (cb: (data: { id: string; type: SpecDocumentType; token: string }) => void) => {
+    const handler = (_event: unknown, data: { id: string; type: SpecDocumentType; token: string }) => cb(data)
+    ipcRenderer.on('specs:generationToken', handler)
+    return () => ipcRenderer.removeListener('specs:generationToken', handler)
+  },
+  onSpecGenerationStatus: (cb: (data: { id: string; type: SpecDocumentType; status: string; error?: string }) => void) => {
+    const handler = (_event: unknown, data: { id: string; type: SpecDocumentType; status: string; error?: string }) => cb(data)
+    ipcRenderer.on('specs:generationStatus', handler)
+    return () => ipcRenderer.removeListener('specs:generationStatus', handler)
+  },
+  onSpecTaskEvent: (channel: SpecTaskEventChannel, cb: (data: SpecTaskEvent) => void) => {
+    const handler = (_event: unknown, data: SpecTaskEvent) => cb(data)
+    ipcRenderer.on(specTaskEventChannels[channel], handler)
+    return () => ipcRenderer.removeListener(specTaskEventChannels[channel], handler)
+  },
+  onSpecConfirmationRequest: (cb: (data: SpecConfirmationRequest) => void) => {
+    const handler = (_event: unknown, data: SpecConfirmationRequest) => cb(data)
+    ipcRenderer.on('specs:confirmationRequest', handler)
+    return () => ipcRenderer.removeListener('specs:confirmationRequest', handler)
+  },
   // Agent
   executeAgent: (request: AgentRequest) => ipcRenderer.invoke('agent:execute', request),
   cancelAgent: () => ipcRenderer.invoke('agent:cancel'),

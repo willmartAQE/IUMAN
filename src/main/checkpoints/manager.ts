@@ -88,21 +88,78 @@ export class CheckpointManager {
     await this.persist(checkpoint)
   }
 
-  async finalize(checkpointId: string): Promise<void> {
+  async captureFiles(checkpointId: string, paths: string[]): Promise<void> {
     const checkpoint = await this.getCheckpoint(checkpointId)
-    if (!checkpoint || checkpoint.undoneAt) return
+    if (!checkpoint) throw new Error('Checkpoint not found')
+    if (checkpoint.completedAt || checkpoint.undoneAt) throw new Error('Checkpoint is already closed')
+    let changed = false
+    for (const path of paths) {
+      const resolved = this.resolveWorkspacePath(checkpoint.workspace, path)
+      const relativePath = relative(checkpoint.workspace, resolved)
+      if (!relativePath || checkpoint.files.some(file => file.path === relativePath)) continue
+      try {
+        const content = await fs.readFile(resolved)
+        checkpoint.files.push({ path: relativePath, existed: true, contentBase64: content.toString('base64') })
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+        checkpoint.files.push({ path: relativePath, existed: false })
+      }
+      changed = true
+    }
+    if (changed) {
+      this.active.set(checkpoint.id, checkpoint)
+      await this.persist(checkpoint)
+    }
+  }
 
+  async captureAbsentFiles(checkpointId: string, paths: string[]): Promise<void> {
+    const checkpoint = await this.getCheckpoint(checkpointId)
+    if (!checkpoint) throw new Error('Checkpoint not found')
+    if (checkpoint.completedAt || checkpoint.undoneAt) throw new Error('Checkpoint is already closed')
+    let changed = false
+    for (const path of paths) {
+      const resolved = this.resolveWorkspacePath(checkpoint.workspace, path)
+      const relativePath = relative(checkpoint.workspace, resolved)
+      if (!relativePath || checkpoint.files.some(file => file.path === relativePath)) continue
+      checkpoint.files.push({ path: relativePath, existed: false })
+      changed = true
+    }
+    if (changed) {
+      this.active.set(checkpoint.id, checkpoint)
+      await this.persist(checkpoint)
+    }
+  }
+
+  async captureAbsentFile(checkpointId: string, path: string): Promise<void> {
+    const checkpoint = await this.getCheckpoint(checkpointId)
+    if (!checkpoint) throw new Error('Checkpoint not found')
+    if (checkpoint.completedAt || checkpoint.undoneAt) throw new Error('Checkpoint is already closed')
+    const resolved = this.resolveWorkspacePath(checkpoint.workspace, path)
+    const relativePath = relative(checkpoint.workspace, resolved)
+    if (!relativePath) throw new Error('A checkpoint target must be a file inside the workspace')
+    if (checkpoint.files.some(file => file.path === relativePath)) return
+    checkpoint.files.push({ path: relativePath, existed: false })
+    this.active.set(checkpoint.id, checkpoint)
+    await this.persist(checkpoint)
+  }
+
+  async finalize(checkpointId: string): Promise<boolean> {
+    const checkpoint = await this.getCheckpoint(checkpointId)
+    if (!checkpoint || checkpoint.undoneAt) return false
+
+    checkpoint.files = await this.filterChangedFiles(checkpoint)
     if (checkpoint.files.length === 0) {
       this.active.delete(checkpointId)
       await fs.rm(this.checkpointPath(checkpointId), { force: true })
       await this.removeFromIndex(checkpointId)
-      return
+      return false
     }
 
     checkpoint.completedAt = Date.now()
     this.active.delete(checkpointId)
     await this.persist(checkpoint)
     await this.prune(checkpoint.workspace)
+    return true
   }
 
   async rollback(checkpointId: string, workspace: string): Promise<{ success: boolean; checkpoint?: Checkpoint; files: string[]; error?: string }> {
@@ -119,6 +176,8 @@ export class CheckpointManager {
       for (const file of [...checkpoint.files].reverse()) {
         const target = this.resolveWorkspacePath(checkpoint.workspace, file.path)
         if (file.existed) {
+          const current = await fs.lstat(target).catch(() => null)
+          if (current?.isDirectory()) await fs.rm(target, { recursive: true, force: true })
           await fs.mkdir(dirname(target), { recursive: true })
           await fs.writeFile(target, Buffer.from(file.contentBase64 || '', 'base64'))
         } else {
@@ -156,6 +215,26 @@ export class CheckpointManager {
       .filter(item => item.workspace === normalizedWorkspace && item.completedAt && !item.undoneAt && item.fileCount > 0)
       .sort((a, b) => b.createdAt - a.createdAt)[0]
     return entry ? { id: entry.id, label: entry.label, createdAt: entry.createdAt, fileCount: entry.fileCount } : null
+  }
+
+  private async filterChangedFiles(checkpoint: Checkpoint): Promise<CheckpointFile[]> {
+    const changed: CheckpointFile[] = []
+    for (const file of checkpoint.files) {
+      const target = this.resolveWorkspacePath(checkpoint.workspace, file.path)
+      try {
+        const current = await fs.readFile(target)
+        if (!file.existed || !current.equals(Buffer.from(file.contentBase64 || '', 'base64'))) changed.push(file)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+          if (file.existed) changed.push(file)
+        } else if ((error as NodeJS.ErrnoException).code === 'EISDIR') {
+          changed.push(file)
+        } else {
+          throw error
+        }
+      }
+    }
+    return changed
   }
 
   private resolveWorkspacePath(workspace: string, path: string): string {

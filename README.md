@@ -15,6 +15,12 @@ IUMAN is a local-first agentic IDE for Apple Silicon. It combines Monaco, worksp
 - Agent tools for file access, shell commands, GitHub, and web content
 - Explicit diff review before agent and generated file writes
 - Persistent per-workspace checkpoints with one-click **Undo** for the latest IUMAN change
+- Spec-driven development with Requirements → Design → Tasks → Execution
+- Workspace Steering with always, file-match, and manual context inclusion
+- MCP v2 client with explicit trust, stdio/Streamable HTTP, dynamic tools, resources, and prompts
+- Trusted workspace Hooks for agent, tool, file, and Spec task events
+- Trusted Skills and isolated read-only Sub-agents with adaptive local model routing
+- Automatic post-task tests and independent review verdicts
 - Automatic GitHub release checks with an in-app **Upgrade** button, verified download, install, and restart
 - Persistent terminal sessions with live output
 - Coding, Browser, and Writing modes
@@ -143,6 +149,122 @@ Writing generation streams directly into the upper editor and continues while sw
 - Plain text (`.txt`)
 - Microsoft Word 97–2003 (`.doc`, converted through macOS `textutil`)
 
+## Spec-Driven Development
+The **Specs** mode turns a feature request into an approved, resumable implementation plan:
+
+1. generate and edit measurable requirements;
+2. approve an architecture and test design;
+3. generate ordered implementation tasks;
+4. execute one task or all pending tasks with local model routing;
+5. review every file write, retain a checkpoint per task, and roll back an individual task when needed.
+
+Specs are stored with the workspace and survive restarts:
+
+```text
+.iuman/specs/<spec-name>/
+├── requirements.md
+├── design.md
+├── tasks.md
+├── state.json
+└── state.log
+```
+
+`state.log` is append-only and hash-chained. Every approval and task transition is journaled before `state.json` is replaced. If `state.json` is missing or corrupt, IUMAN rebuilds it from the last valid journal entry.
+
+`state.json` records `last_valid_checkpoint`, which points to the latest successfully completed task checkpoint. Interrupted tasks restart in the `paused` state with their execution context and checkpoint chain intact. IUMAN then offers **Restore checkpoint** or **Keep current state** before execution continues.
+
+Task execution retains live model/tool output, requires the existing confirmation dialogs for writes and commands, refreshes Monaco and the file tree, and records `pending`, `in progress`, `paused`, `completed`, or `failed` state in `state.json`.
+
+## Workspace Steering
+Open **Specs → Steering** to create persistent project instructions under:
+
+```text
+.iuman/steering/
+├── product.md
+├── tech.md
+└── structure.md
+```
+
+Steering files use Markdown with frontmatter and support three inclusion modes:
+
+- **Always** — included in every coding, Specs, and website-generation prompt.
+- **File match** — included when an active or referenced file matches one of the configured glob patterns.
+- **Manual** — included only when the prompt references `@steering:<name>`.
+
+IUMAN can generate initial Product, Technology, and Project Structure files from the workspace README, `package.json`, scripts, dependencies, and directory tree. The Steering editor includes a context preview showing exactly which files will be injected and why. Context is capped before it reaches the local model to preserve generation capacity.
+
+## Model Context Protocol (MCP)
+IUMAN includes the official MCP TypeScript v2 client and supports:
+
+- local `stdio` servers launched without a shell;
+- Streamable HTTP servers over HTTPS, with localhost HTTP allowed for development;
+- tools, resource discovery, and prompt discovery;
+- workspace configuration in `.iuman/mcp.json`;
+- optional user defaults in `~/.iuman/mcp.json`, overridden by workspace entries with the same name.
+
+Configure and monitor servers under **Settings → MCP**. Workspace servers never start until the user reviews the exact command or URL and chooses **Trust & connect**. Trust is stored as a hash in `~/.iuman/mcp-trust.json`; changing a server command, arguments, URL, headers, or environment invalidates approval. Previously trusted servers reconnect automatically when their workspace opens.
+
+Example local configuration:
+
+```json
+{
+  "mcpServers": {
+    "local-tools": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${workspaceFolder}/tools/mcp-server.mjs"],
+      "enabled": true
+    }
+  }
+}
+```
+
+Use `${env:VARIABLE}` for credentials instead of storing secret values in the config. Non-local HTTP servers require HTTPS and `allowRemote: true`. Every MCP tool invocation still displays a confirmation dialog, tool arguments are not written to logs, binary MCP output is omitted from model context, and text results are capped before being returned to the local model.
+
+## Workspace Hooks
+Configure event automation under **Settings → Hooks**. Hooks can be stored in `.iuman/hooks.json` for a workspace or `~/.iuman/hooks.json` for user defaults. Workspace hooks override user hooks with the same ID.
+
+Supported events:
+
+```text
+workspaceOpen
+beforeAgentTask / afterAgentTask
+beforeTool / afterTool
+beforeFileWrite / afterFileWrite
+specTaskStart / specTaskComplete
+```
+
+Two hook types are available:
+
+- **prompt** — injects trusted, persistent context into an agent or Spec task;
+- **command** — runs `/bin/sh -c` in the workspace with event data provided as JSON on stdin.
+
+Command hooks receive `IUMAN_HOOK_EVENT`, `IUMAN_HOOK_ID`, and `IUMAN_WORKSPACE`. A non-zero exit code, timeout, or `{"decision":"deny"}` response blocks `before*` and `specTaskStart` events. Set `injectOutput: true` to return a successful command’s text or JSON `context` field to the local model.
+
+Every workspace hook requires explicit trust. Trust is tied to a SHA-256 hash in `~/.iuman/hooks-trust.json`, so changing its event, command, prompt, timeout, pattern, or output policy revokes approval. Runs are recorded locally in `~/.iuman/hook-runs.jsonl`. Hook commands receive a limited environment and never receive event data through shell interpolation. Commands executed inside the agent lifecycle are covered by the active task checkpoint.
+
+## Agent Skills and Sub-agents
+Manage trusted extensions under **Settings → Agents**.
+
+Skills live in `.iuman/skills/<id>/SKILL.md` and can activate automatically from prompt triggers or matching file globs, or manually through `@skill:<id>`. Active Skill instructions are capped and injected into the local agent system context alongside Steering.
+
+Sub-agents are configured in `.iuman/agents.json`. Each trusted sub-agent appears to the parent model as a `delegate__<id>` tool. A delegated run receives fresh conversation state, a specialized system prompt, its requested routing profile, and only the configured read-only tools (`read_file`, `list_directory`, `search_code`, `web_fetch`, and `github_fetch`). Sub-agents cannot write files, run shell commands, call MCP tools, trigger Hooks, or delegate recursively. Their result returns to the parent agent as tool data.
+
+Both Skills and Sub-agents support optional user defaults under `~/.iuman/skills/` and `~/.iuman/agents.json`; workspace entries override matching IDs. Workspace extensions require explicit trust tied to their full configuration hash, and changes revoke approval. Delegated runs are recorded locally in `~/.iuman/subagent-runs.jsonl`.
+
+## Automatic Test and Review Agent
+Configure automatic task validation under **Settings → Agents**. The workspace configuration is stored in `.iuman/validation.json` and remains disabled until explicitly trusted.
+
+After a Spec task finishes successfully, IUMAN can:
+
+1. run configured test, typecheck, or lint commands directly without shell interpolation;
+2. collect bounded stdout/stderr and exit status;
+3. launch an independent read-only review agent with fresh context;
+4. compare the implementation against the approved requirements and design;
+5. keep the task open when a required command fails or the reviewer returns `VERDICT: FAIL`.
+
+The command list can be discovered from `package.json` scripts or edited manually. Trust is bound to the entire validation configuration in `~/.iuman/validation-trust.json`; changing a command, argument, timeout, review policy, or failure policy revokes approval. Validation results and review findings are persisted in the Spec task journal and displayed directly on each task card.
+
 ## Diff Review, Checkpoints, and Undo
 Before IUMAN applies agent-generated file content, it shows a multi-file diff with additions and removals. Rejecting the dialog leaves the workspace unchanged. Approving it stores each file's previous state under:
 
@@ -152,7 +274,7 @@ Before IUMAN applies agent-generated file content, it shows a multi-file diff wi
 
 Use **Undo** in the title bar to restore the latest completed IUMAN checkpoint. Existing files return to their previous contents, and files created by that checkpoint are removed. Batch writes roll back immediately if any file fails, and IUMAN retains up to 20 checkpoints per workspace.
 
-Shell commands still require explicit approval, but their arbitrary filesystem side effects are not included in file checkpoints.
+Before approved shell commands run, IUMAN snapshots workspace source files so changed, deleted, renamed, and newly created source files can be restored with the task checkpoint. Generated/vendor directories such as `node_modules`, `dist`, `out`, `target`, and `.git` are excluded; commands still require explicit approval.
 
 ## Security
 
@@ -171,12 +293,18 @@ Shell commands still require explicit approval, but their arbitrary filesystem s
 ```text
 src/
 ├── main/
-│   ├── agent/          # Agent loop and tool calling
+│   ├── agent/          # Agent loop, Skills, and Sub-agent delegation
+│   ├── agents/         # Trusted Skill and Sub-agent configuration
 │   ├── backends/       # Ollama, llama.cpp, vLLM, Hugging Face
 │   ├── checkpoints/    # Diff application, snapshots, and rollback
 │   ├── engine/         # Streaming inference manager
+│   ├── hooks/          # Trusted event automation and run journal
+│   ├── mcp/            # Trusted MCP clients, transports, and dynamic tools
 │   ├── routing/        # Model router and adaptive statistics
+│   ├── specs/          # Spec storage, generation, execution, and rollback
+│   ├── steering/       # Persistent workspace guidance and context matching
 │   ├── terminal/       # Persistent shell manager
+│   ├── validation/     # Automatic tests and independent task review
 │   ├── tools/          # Workspace, shell, web, and GitHub tools
 │   ├── database.ts
 │   ├── index.ts

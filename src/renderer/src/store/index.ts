@@ -38,7 +38,7 @@ export function cleanWritingResponse(raw: string): string {
 /**
  * Modalità operative dell'app.
  */
-export type AppMode = 'coding' | 'browser' | 'writing'
+export type AppMode = 'coding' | 'browser' | 'writing' | 'specs'
 
 /**
  * Stato dell'engine LLM.

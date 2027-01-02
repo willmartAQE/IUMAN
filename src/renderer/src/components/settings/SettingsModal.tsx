@@ -1,5 +1,9 @@
 import { useState, useEffect } from 'react'
 import { useAppStore } from '../../store'
+import type { McpConfigFile, McpConfigurationResult, McpServerStatus } from '@shared/mcp'
+import type { HookEvent, HooksConfigFile, HooksConfigurationResult, HookStatus } from '@shared/hooks'
+import type { AgentExtensionsConfiguration, ExtensionStatus, SkillsConfigFile, SubagentsConfigFile } from '@shared/agents'
+import type { ValidationConfig, ValidationConfigurationResult } from '@shared/validation'
 
 interface ModelInfo {
   name: string
@@ -47,7 +51,28 @@ export function SettingsModal(): JSX.Element | null {
   const [qwen4Busy, setQwen4Busy] = useState(false)
   const [qwen4Error, setQwen4Error] = useState<string | null>(null)
   const [routingStats, setRoutingStats] = useState<RoutingStat[]>([])
-  const [activeTab, setActiveTab] = useState<'general' | 'model' | 'advanced'>('general')
+  const [activeTab, setActiveTab] = useState<'general' | 'model' | 'advanced' | 'mcp' | 'hooks' | 'agents'>('general')
+  const [mcpConfiguration, setMcpConfiguration] = useState<McpConfigurationResult | null>(null)
+  const [mcpConfigText, setMcpConfigText] = useState('{\n  "mcpServers": {}\n}')
+  const [mcpBusy, setMcpBusy] = useState<string | null>(null)
+  const [mcpError, setMcpError] = useState<string | null>(null)
+  const [hooksConfiguration, setHooksConfiguration] = useState<HooksConfigurationResult | null>(null)
+  const [hooksConfigText, setHooksConfigText] = useState('{\n  "hooks": []\n}')
+  const [hooksBusy, setHooksBusy] = useState<string | null>(null)
+  const [hooksError, setHooksError] = useState<string | null>(null)
+  const [agentExtensions, setAgentExtensions] = useState<AgentExtensionsConfiguration | null>(null)
+  const [skillsConfigText, setSkillsConfigText] = useState('{\n  "skills": []\n}')
+  const [agentsConfigText, setAgentsConfigText] = useState('{\n  "agents": []\n}')
+  const [extensionsBusy, setExtensionsBusy] = useState<string | null>(null)
+  const [extensionsError, setExtensionsError] = useState<string | null>(null)
+  const [skillPreviewPrompt, setSkillPreviewPrompt] = useState('')
+  const [skillPreviewResult, setSkillPreviewResult] = useState('')
+  const [subagentTask, setSubagentTask] = useState('Review the workspace architecture and identify the highest-risk issue.')
+  const [subagentResult, setSubagentResult] = useState('')
+  const [validationConfiguration, setValidationConfiguration] = useState<ValidationConfigurationResult | null>(null)
+  const [validationConfigText, setValidationConfigText] = useState(JSON.stringify({ enabled: false, runReview: true, testCommands: [], failTaskOnReviewFindings: true, failTaskOnTestFailure: true }, null, 2))
+  const [validationBusy, setValidationBusy] = useState(false)
+  const [validationError, setValidationError] = useState<string | null>(null)
 
   // Carica settings esistenti
   useEffect(() => {
@@ -65,6 +90,10 @@ export function SettingsModal(): JSX.Element | null {
       // Carica modelli e statistiche router
       loadModels()
       window.iuman.getRoutingStats().then(result => setRoutingStats(result.entries))
+      void loadMcpConfiguration()
+      void loadHooksConfiguration()
+      void loadAgentExtensions()
+      void loadValidationConfiguration()
     }
   }, [settingsModalOpen])
 
@@ -127,6 +156,224 @@ export function SettingsModal(): JSX.Element | null {
     }
   }
 
+  const loadMcpConfiguration = async (): Promise<void> => {
+    const result = await window.iuman.getMcpConfiguration()
+    if (!result.success || !result.configuration) {
+      setMcpError(result.error || 'Unable to load MCP configuration')
+      return
+    }
+    setMcpConfiguration(result.configuration)
+    setMcpConfigText(JSON.stringify(result.configuration.workspaceConfig, null, 2))
+    setMcpError(null)
+  }
+
+  const saveMcpConfiguration = async (): Promise<void> => {
+    setMcpBusy('save')
+    setMcpError(null)
+    try {
+      const parsed = JSON.parse(mcpConfigText) as unknown
+      const result = await window.iuman.saveMcpWorkspaceConfig(parsed as McpConfigFile)
+      if (!result.success || !result.configuration) throw new Error(result.error || 'Unable to save MCP configuration')
+      setMcpConfiguration(result.configuration)
+      setMcpConfigText(JSON.stringify(result.configuration.workspaceConfig, null, 2))
+    } catch (error) {
+      setMcpError((error as Error).message)
+    } finally {
+      setMcpBusy(null)
+    }
+  }
+
+  const updateMcpServers = (servers: McpServerStatus[]): void => {
+    setMcpConfiguration(current => current ? { ...current, effectiveServers: servers } : current)
+  }
+
+  const connectMcpServer = async (server: McpServerStatus): Promise<void> => {
+    if (!server.trusted) {
+      const approved = window.confirm(
+        `Trust and start MCP server “${server.name}”?\n\n${server.summary}\n\nMCP servers can execute code and access data with your user permissions.`
+      )
+      if (!approved) return
+    }
+    setMcpBusy(server.name)
+    setMcpError(null)
+    const result = server.trusted
+      ? await window.iuman.connectMcp(server.name)
+      : await window.iuman.trustAndConnectMcp(server.name)
+    updateMcpServers(result.servers)
+    if (!result.success) setMcpError(result.error || `Unable to connect ${server.name}`)
+    setMcpBusy(null)
+  }
+
+  const disconnectMcpServer = async (name: string): Promise<void> => {
+    setMcpBusy(name)
+    const result = await window.iuman.disconnectMcp(name)
+    updateMcpServers(result.servers)
+    if (!result.success) setMcpError(result.error || `Unable to disconnect ${name}`)
+    setMcpBusy(null)
+  }
+
+  const loadHooksConfiguration = async (): Promise<void> => {
+    const result = await window.iuman.getHooksConfiguration()
+    if (!result.success || !result.configuration) {
+      setHooksError(result.error || 'Unable to load Hooks configuration')
+      return
+    }
+    setHooksConfiguration(result.configuration)
+    setHooksConfigText(JSON.stringify(result.configuration.workspaceConfig, null, 2))
+    setHooksError(null)
+  }
+
+  const saveHooksConfiguration = async (): Promise<void> => {
+    setHooksBusy('save')
+    setHooksError(null)
+    try {
+      const parsed = JSON.parse(hooksConfigText) as HooksConfigFile
+      const result = await window.iuman.saveHooksWorkspaceConfig(parsed)
+      if (!result.success || !result.configuration) throw new Error(result.error || 'Unable to save Hooks configuration')
+      setHooksConfiguration(result.configuration)
+      setHooksConfigText(JSON.stringify(result.configuration.workspaceConfig, null, 2))
+    } catch (error) {
+      setHooksError((error as Error).message)
+    } finally {
+      setHooksBusy(null)
+    }
+  }
+
+  const updateHooks = (hooks: HookStatus[]): void => {
+    setHooksConfiguration(current => current ? { ...current, effectiveHooks: hooks } : current)
+  }
+
+  const trustConfiguredHook = async (hook: HookStatus): Promise<void> => {
+    const approved = window.confirm(
+      `Trust hook “${hook.name}”?\n\nEvent: ${hook.event}\nType: ${hook.type}\n\n${hook.summary}\n\nCommand hooks run with your user permissions.`
+    )
+    if (!approved) return
+    setHooksBusy(hook.id)
+    const result = await window.iuman.trustHook(hook.id)
+    updateHooks(result.hooks)
+    if (!result.success) setHooksError(result.error || `Unable to trust ${hook.name}`)
+    setHooksBusy(null)
+  }
+
+  const testConfiguredHook = async (hook: HookStatus): Promise<void> => {
+    if (!hook.trusted) {
+      setHooksError('Trust the hook before testing it.')
+      return
+    }
+    if (hook.type === 'command' && !window.confirm(`Run hook “${hook.name}” now with a test payload?`)) return
+    setHooksBusy(hook.id)
+    const result = await window.iuman.testHookEvent(hook.event as HookEvent)
+    updateHooks(result.hooks)
+    setHooksError(result.success
+      ? result.result?.allowed === false ? result.result.reason || 'The hook blocked the test event.' : null
+      : result.error || 'Hook test failed')
+    setHooksBusy(null)
+  }
+
+  const loadAgentExtensions = async (): Promise<void> => {
+    const result = await window.iuman.getAgentExtensions()
+    if (!result.success || !result.configuration) {
+      setExtensionsError(result.error || 'Unable to load Skills and sub-agents')
+      return
+    }
+    setAgentExtensions(result.configuration)
+    setSkillsConfigText(JSON.stringify(result.configuration.workspaceSkills, null, 2))
+    setAgentsConfigText(JSON.stringify(result.configuration.workspaceAgents, null, 2))
+    setExtensionsError(null)
+  }
+
+  const saveSkills = async (): Promise<void> => {
+    setExtensionsBusy('skills')
+    try {
+      const result = await window.iuman.saveWorkspaceSkills(JSON.parse(skillsConfigText) as SkillsConfigFile)
+      if (!result.success || !result.configuration) throw new Error(result.error || 'Unable to save Skills')
+      setAgentExtensions(result.configuration)
+      setSkillsConfigText(JSON.stringify(result.configuration.workspaceSkills, null, 2))
+      setExtensionsError(null)
+    } catch (error) { setExtensionsError((error as Error).message) }
+    finally { setExtensionsBusy(null) }
+  }
+
+  const saveAgents = async (): Promise<void> => {
+    setExtensionsBusy('agents')
+    try {
+      const result = await window.iuman.saveWorkspaceAgents(JSON.parse(agentsConfigText) as SubagentsConfigFile)
+      if (!result.success || !result.configuration) throw new Error(result.error || 'Unable to save sub-agents')
+      setAgentExtensions(result.configuration)
+      setAgentsConfigText(JSON.stringify(result.configuration.workspaceAgents, null, 2))
+      setExtensionsError(null)
+    } catch (error) { setExtensionsError((error as Error).message) }
+    finally { setExtensionsBusy(null) }
+  }
+
+  const trustExtension = async (extension: ExtensionStatus): Promise<void> => {
+    if (!window.confirm(`Trust ${extension.kind} “${extension.name}”?\n\n${extension.description}\n\n${extension.summary}`)) return
+    setExtensionsBusy(extension.id)
+    const result = await window.iuman.trustAgentExtension(extension.kind, extension.id)
+    if (result.success && result.configuration) setAgentExtensions(result.configuration)
+    else setExtensionsError(result.error || `Unable to trust ${extension.name}`)
+    setExtensionsBusy(null)
+  }
+
+  const previewSkillActivation = async (): Promise<void> => {
+    const state = useAppStore.getState()
+    const paths = [state.activeFilePath, ...state.openFiles.map(file => file.path)].filter((path): path is string => Boolean(path))
+    const result = await window.iuman.previewSkills(skillPreviewPrompt, paths)
+    if (!result.success || !result.context) setExtensionsError(result.error || 'Unable to preview Skills')
+    else setSkillPreviewResult(`${result.context.activated.length ? `Activated: ${result.context.activated.join(', ')}\n\n` : 'No Skills activated.\n\n'}${result.context.content}`)
+  }
+
+  const runSubagentTest = async (extension: ExtensionStatus): Promise<void> => {
+    setExtensionsBusy(extension.id)
+    setSubagentResult('')
+    const result = await window.iuman.testSubagent(extension.id, subagentTask)
+    setSubagentResult(result.success ? JSON.stringify(result.data, null, 2) : result.error || 'Sub-agent failed')
+    setExtensionsBusy(null)
+  }
+
+  const loadValidationConfiguration = async (): Promise<void> => {
+    const result = await window.iuman.getValidationConfiguration()
+    if (!result.success || !result.configuration) {
+      setValidationError(result.error || 'Unable to load automatic validation')
+      return
+    }
+    setValidationConfiguration(result.configuration)
+    setValidationConfigText(JSON.stringify(result.configuration.config, null, 2))
+    setValidationError(null)
+  }
+
+  const saveValidation = async (): Promise<void> => {
+    setValidationBusy(true)
+    try {
+      const result = await window.iuman.saveValidationConfiguration(JSON.parse(validationConfigText) as ValidationConfig)
+      if (!result.success || !result.configuration) throw new Error(result.error || 'Unable to save automatic validation')
+      setValidationConfiguration(result.configuration)
+      setValidationConfigText(JSON.stringify(result.configuration.config, null, 2))
+      setValidationError(null)
+    } catch (error) { setValidationError((error as Error).message) }
+    finally { setValidationBusy(false) }
+  }
+
+  const trustValidation = async (): Promise<void> => {
+    if (!validationConfiguration) return
+    const commands = validationConfiguration.config.testCommands.map(command => `${command.command} ${command.args.join(' ')}`).join('\n') || 'No commands; review agent only.'
+    if (!window.confirm(`Trust automatic validation for this workspace?\n\n${commands}\n\nCommands run automatically after successful Spec tasks.`)) return
+    const result = await window.iuman.trustValidationConfiguration()
+    if (result.success && result.configuration) setValidationConfiguration(result.configuration)
+    else setValidationError(result.error || 'Unable to trust automatic validation')
+  }
+
+  const discoverValidation = async (): Promise<void> => {
+    const result = await window.iuman.discoverValidationCommands()
+    if (!result.success) {
+      setValidationError(result.error || 'Unable to discover validation commands')
+      return
+    }
+    const current = JSON.parse(validationConfigText) as ValidationConfig
+    current.testCommands = result.commands
+    setValidationConfigText(JSON.stringify(current, null, 2))
+  }
+
   if (!settingsModalOpen) return null
 
   const handleClose = (): void => {
@@ -166,7 +413,7 @@ export function SettingsModal(): JSX.Element | null {
       className="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
       onClick={(e) => e.target === e.currentTarget && handleClose()}
     >
-      <div className="bg-lg-surface border border-lg-border rounded-xl w-[500px] max-h-[80vh] flex flex-col">
+      <div className={`bg-lg-surface border border-lg-border rounded-xl max-h-[86vh] flex flex-col ${activeTab === 'mcp' || activeTab === 'hooks' || activeTab === 'agents' ? 'w-[760px]' : 'w-[500px]'}`}>
         <div className="flex justify-between items-center p-4 border-b border-lg-border">
           <h2 className="text-lg font-semibold text-lg-text">Settings</h2>
           <button onClick={handleClose} className="text-lg-text-dim hover:text-lg-text">✕</button>
@@ -203,6 +450,36 @@ export function SettingsModal(): JSX.Element | null {
             }`}
           >
             Advanced
+          </button>
+          <button
+            onClick={() => setActiveTab('mcp')}
+            className={`px-4 py-2 text-xs font-medium ${
+              activeTab === 'mcp'
+                ? 'text-lg-accent border-b-2 border-lg-accent'
+                : 'text-lg-text-dim hover:text-lg-text'
+            }`}
+          >
+            MCP
+          </button>
+          <button
+            onClick={() => setActiveTab('hooks')}
+            className={`px-4 py-2 text-xs font-medium ${
+              activeTab === 'hooks'
+                ? 'text-lg-accent border-b-2 border-lg-accent'
+                : 'text-lg-text-dim hover:text-lg-text'
+            }`}
+          >
+            Hooks
+          </button>
+          <button
+            onClick={() => setActiveTab('agents')}
+            className={`px-4 py-2 text-xs font-medium ${
+              activeTab === 'agents'
+                ? 'text-lg-accent border-b-2 border-lg-accent'
+                : 'text-lg-text-dim hover:text-lg-text'
+            }`}
+          >
+            Agents
           </button>
         </div>
 
@@ -494,6 +771,168 @@ export function SettingsModal(): JSX.Element | null {
               </div>
             </div>
           )}
+          {/* Tab MCP */}
+          {activeTab === 'mcp' && (
+            <div className="space-y-4">
+              <div className="p-3 bg-lg-bg border border-lg-border rounded-lg">
+                <h3 className="text-sm font-medium text-lg-text">Model Context Protocol</h3>
+                <p className="mt-1 text-xs text-lg-text-dim">MCP servers remain disconnected until you explicitly trust and start them. Every MCP tool call still requires confirmation.</p>
+                <div className="mt-2 text-[10px] font-mono text-lg-text-dim break-all">Workspace: {mcpConfiguration?.workspaceConfigPath || 'Open a workspace to configure MCP'}</div>
+                <div className="text-[10px] font-mono text-lg-text-dim break-all">User defaults: {mcpConfiguration?.userConfigPath || '~/.iuman/mcp.json'}</div>
+              </div>
+
+              {mcpError && <div className="p-3 rounded-lg border border-lg-error bg-lg-error/10 text-xs text-lg-error">{mcpError}</div>}
+
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="text-xs text-lg-text-dim">Workspace MCP configuration</label>
+                  <div className="flex gap-2">
+                    <button onClick={() => setMcpConfigText(JSON.stringify({ mcpServers: { 'local-tools': { type: 'stdio', command: 'node', args: ['${workspaceFolder}/tools/mcp-server.mjs'], enabled: true } } }, null, 2))} className="text-xs text-lg-text-dim hover:text-lg-text">Insert local example</button>
+                    <button onClick={() => void loadMcpConfiguration()} className="text-xs text-lg-accent hover:text-lg-accent-hover">Reload</button>
+                  </div>
+                </div>
+                <textarea value={mcpConfigText} onChange={event => setMcpConfigText(event.target.value)} spellCheck={false} className="w-full h-52 bg-[#0b0b0d] border border-lg-border rounded-lg p-3 font-mono text-[11px] leading-5 text-lg-text resize-y outline-none focus:border-lg-accent" />
+                <button onClick={() => void saveMcpConfiguration()} disabled={!mcpConfiguration?.workspaceConfigPath || mcpBusy === 'save'} className="mt-2 px-3 py-1.5 rounded bg-lg-accent text-white text-xs disabled:opacity-40">{mcpBusy === 'save' ? 'Saving…' : 'Save and reload servers'}</button>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-2"><label className="text-xs text-lg-text-dim">Configured servers</label><span className="text-[10px] text-lg-text-dim">Workspace entries override user entries with the same name.</span></div>
+                <div className="space-y-2">
+                  {(mcpConfiguration?.effectiveServers || []).length === 0 && <div className="p-4 text-center text-xs text-lg-text-dim border border-lg-border rounded-lg">No MCP servers configured.</div>}
+                  {(mcpConfiguration?.effectiveServers || []).map(server => (
+                    <div key={server.name} className="p-3 bg-lg-bg border border-lg-border rounded-lg">
+                      <div className="flex items-start gap-3">
+                        <span className={`mt-1 w-2.5 h-2.5 rounded-full ${server.state === 'connected' ? 'bg-lg-success' : server.state === 'error' ? 'bg-lg-error' : server.state === 'connecting' ? 'bg-lg-warning animate-pulse' : 'bg-lg-text-dim'}`} />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2"><span className="text-sm font-medium text-lg-text">{server.name}</span><span className="text-[9px] px-1.5 py-0.5 rounded bg-lg-surface2 text-lg-text-dim">{server.source}</span><span className="text-[9px] text-lg-accent">{server.transport}</span>{!server.trusted && <span className="text-[9px] text-lg-warning">approval required</span>}</div>
+                          <div className="mt-1 text-[10px] font-mono text-lg-text-dim truncate" title={server.summary}>{server.summary}</div>
+                          {server.state === 'connected' && <div className="mt-1 text-[10px] text-lg-text-dim">{server.toolCount} tools · {server.resourceCount} resources · {server.promptCount} prompts</div>}
+                          {server.tools.length > 0 && <div className="mt-2 flex flex-wrap gap-1">{server.tools.slice(0, 12).map(tool => <span key={tool.name} title={tool.description} className="px-1.5 py-0.5 rounded bg-lg-surface2 text-[9px] text-lg-text">{tool.name}{tool.destructive ? ' ⚠' : ''}</span>)}</div>}
+                          {server.error && <div className="mt-2 text-xs text-lg-error">{server.error}</div>}
+                          {server.logs && <pre className="mt-2 max-h-20 overflow-auto p-2 bg-lg-surface rounded text-[9px] text-lg-text-dim whitespace-pre-wrap">{server.logs}</pre>}
+                        </div>
+                        {server.state === 'connected' ? <button onClick={() => void disconnectMcpServer(server.name)} disabled={mcpBusy === server.name} className="px-2 py-1 rounded bg-lg-error text-white text-[10px] disabled:opacity-40">Disconnect</button> : <button onClick={() => void connectMcpServer(server)} disabled={mcpBusy === server.name} className="px-2 py-1 rounded bg-lg-accent text-white text-[10px] disabled:opacity-40">{mcpBusy === server.name ? 'Connecting…' : server.trusted ? 'Connect' : 'Trust & connect'}</button>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+          {/* Tab Hooks */}
+          {activeTab === 'hooks' && (
+            <div className="space-y-4">
+              <div className="p-3 bg-lg-bg border border-lg-border rounded-lg">
+                <h3 className="text-sm font-medium text-lg-text">Workspace Hooks</h3>
+                <p className="mt-1 text-xs text-lg-text-dim">Run trusted commands or inject trusted prompt context on workspace, agent, tool, file, and Spec task events.</p>
+                <div className="mt-2 text-[10px] font-mono text-lg-text-dim break-all">Workspace: {hooksConfiguration?.workspaceConfigPath || 'Open a workspace to configure Hooks'}</div>
+                <div className="text-[10px] font-mono text-lg-text-dim break-all">User defaults: {hooksConfiguration?.userConfigPath || '~/.iuman/hooks.json'}</div>
+              </div>
+
+              {hooksError && <div className="p-3 rounded-lg border border-lg-error bg-lg-error/10 text-xs text-lg-error">{hooksError}</div>}
+
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="text-xs text-lg-text-dim">Workspace Hooks configuration</label>
+                  <div className="flex gap-2">
+                    <button onClick={() => setHooksConfigText(JSON.stringify({ hooks: [{ id: 'project-rules', name: 'Project rules', event: 'beforeAgentTask', type: 'prompt', prompt: 'Follow workspace conventions and run the relevant tests before completion.', enabled: true }] }, null, 2))} className="text-xs text-lg-text-dim hover:text-lg-text">Insert prompt example</button>
+                    <button onClick={() => void loadHooksConfiguration()} className="text-xs text-lg-accent hover:text-lg-accent-hover">Reload</button>
+                  </div>
+                </div>
+                <textarea value={hooksConfigText} onChange={event => setHooksConfigText(event.target.value)} spellCheck={false} className="w-full h-52 bg-[#0b0b0d] border border-lg-border rounded-lg p-3 font-mono text-[11px] leading-5 text-lg-text resize-y outline-none focus:border-lg-accent" />
+                <button onClick={() => void saveHooksConfiguration()} disabled={!hooksConfiguration?.workspaceConfigPath || hooksBusy === 'save'} className="mt-2 px-3 py-1.5 rounded bg-lg-accent text-white text-xs disabled:opacity-40">{hooksBusy === 'save' ? 'Saving…' : 'Save and reload hooks'}</button>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-2"><label className="text-xs text-lg-text-dim">Configured hooks</label><span className="text-[10px] text-lg-text-dim">Configuration changes invalidate trust.</span></div>
+                <div className="space-y-2">
+                  {(hooksConfiguration?.effectiveHooks || []).length === 0 && <div className="p-4 text-center text-xs text-lg-text-dim border border-lg-border rounded-lg">No Hooks configured.</div>}
+                  {(hooksConfiguration?.effectiveHooks || []).map(hook => (
+                    <div key={hook.id} className="p-3 bg-lg-bg border border-lg-border rounded-lg">
+                      <div className="flex items-start gap-3">
+                        <span className={`mt-1 w-2.5 h-2.5 rounded-full ${hook.lastRun?.blocked ? 'bg-lg-error' : hook.lastRun?.success ? 'bg-lg-success' : hook.trusted ? 'bg-lg-accent' : 'bg-lg-warning'}`} />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2"><span className="text-sm font-medium text-lg-text">{hook.name}</span><span className="text-[9px] px-1.5 py-0.5 rounded bg-lg-surface2 text-lg-text-dim">{hook.source}</span><span className="text-[9px] text-lg-accent">{hook.event}</span><span className="text-[9px] text-lg-text-dim">{hook.type}</span>{!hook.trusted && <span className="text-[9px] text-lg-warning">approval required</span>}</div>
+                          <div className="mt-1 text-[10px] font-mono text-lg-text-dim break-all">{hook.summary}</div>
+                          {hook.lastRun && <div className={`mt-2 text-[10px] ${hook.lastRun.blocked ? 'text-lg-error' : 'text-lg-text-dim'}`}>{hook.lastRun.blocked ? 'Blocked' : hook.lastRun.success ? 'Passed' : 'Failed'} · {hook.lastRun.durationMs} ms{hook.lastRun.message ? ` · ${hook.lastRun.message}` : ''}</div>}
+                        </div>
+                        <div className="flex gap-2">
+                          {!hook.trusted && <button onClick={() => void trustConfiguredHook(hook)} disabled={hooksBusy === hook.id} className="px-2 py-1 rounded bg-lg-warning text-black text-[10px] disabled:opacity-40">Trust</button>}
+                          <button onClick={() => void testConfiguredHook(hook)} disabled={!hook.trusted || hooksBusy === hook.id} className="px-2 py-1 rounded bg-lg-accent text-white text-[10px] disabled:opacity-40">{hooksBusy === hook.id ? 'Running…' : 'Test'}</button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+          {/* Tab Agents */}
+          {activeTab === 'agents' && (
+            <div className="space-y-4">
+              <div className="p-3 bg-lg-bg border border-lg-border rounded-lg">
+                <h3 className="text-sm font-medium text-lg-text">Skills and Sub-agents</h3>
+                <p className="mt-1 text-xs text-lg-text-dim">Skills inject trusted specialist instructions. Sub-agents run isolated, read-only investigations with fresh context and return findings to the parent agent.</p>
+                <div className="mt-2 text-[10px] font-mono text-lg-text-dim break-all">Skills: {agentExtensions?.skillsPath || 'Open a workspace'}</div>
+                <div className="text-[10px] font-mono text-lg-text-dim break-all">Agents: {agentExtensions?.agentsPath || 'Open a workspace'}</div>
+              </div>
+              {extensionsError && <div className="p-3 rounded-lg border border-lg-error bg-lg-error/10 text-xs text-lg-error">{extensionsError}</div>}
+
+              <div className="p-3 bg-lg-bg border border-lg-border rounded-lg">
+                <div className="flex items-start justify-between gap-3">
+                  <div><h3 className="text-sm font-medium text-lg-text">Automatic Test & Review Agent</h3><p className="mt-1 text-xs text-lg-text-dim">Runs trusted commands and an independent read-only review after each successful Spec task. A failing verdict keeps the task open.</p><div className="mt-1 text-[10px] font-mono text-lg-text-dim">{validationConfiguration?.configPath || 'Open a workspace'}</div></div>
+                  <span className={`px-2 py-1 rounded text-[10px] ${validationConfiguration?.config.enabled ? validationConfiguration.trusted ? 'bg-lg-success/20 text-lg-success' : 'bg-lg-warning/20 text-lg-warning' : 'bg-lg-surface2 text-lg-text-dim'}`}>{validationConfiguration?.config.enabled ? validationConfiguration.trusted ? 'ACTIVE' : 'APPROVAL REQUIRED' : 'DISABLED'}</span>
+                </div>
+                {validationError && <div className="mt-2 text-xs text-lg-error">{validationError}</div>}
+                <div className="mt-3 flex gap-3">
+                  <textarea value={validationConfigText} onChange={event => setValidationConfigText(event.target.value)} spellCheck={false} className="flex-1 h-44 bg-[#0b0b0d] border border-lg-border rounded-lg p-3 font-mono text-[10px] leading-4 text-lg-text resize-y outline-none focus:border-lg-accent" />
+                  <div className="w-40 flex flex-col gap-2">
+                    <button onClick={() => void discoverValidation()} className="px-2 py-1.5 rounded bg-lg-surface2 text-lg-text text-xs">Discover commands</button>
+                    <button onClick={() => void saveValidation()} disabled={!validationConfiguration?.configPath || validationBusy} className="px-2 py-1.5 rounded bg-lg-accent text-white text-xs disabled:opacity-40">{validationBusy ? 'Saving…' : 'Save validation'}</button>
+                    {validationConfiguration?.config.enabled && !validationConfiguration.trusted && <button onClick={() => void trustValidation()} className="px-2 py-1.5 rounded bg-lg-warning text-black text-xs">Trust & enable</button>}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <div className="flex justify-between mb-2"><label className="text-xs text-lg-text-dim">Workspace Skills</label><button onClick={() => setSkillsConfigText(JSON.stringify({ skills: [{ id: 'code-review', name: 'Code review', description: 'Review code for correctness and maintainability.', activation: 'auto', triggers: ['review', 'audit'], fileMatch: ['src/**/*.ts', 'src/**/*.tsx'], instructions: 'Inspect behavior, edge cases, security, and tests. Report findings by severity with file paths.' }] }, null, 2))} className="text-xs text-lg-accent">Example</button></div>
+                  <textarea value={skillsConfigText} onChange={event => setSkillsConfigText(event.target.value)} spellCheck={false} className="w-full h-64 bg-[#0b0b0d] border border-lg-border rounded-lg p-3 font-mono text-[10px] leading-4 text-lg-text resize-y outline-none focus:border-lg-accent" />
+                  <button onClick={() => void saveSkills()} disabled={!agentExtensions?.skillsPath || extensionsBusy === 'skills'} className="mt-2 px-3 py-1.5 rounded bg-lg-accent text-white text-xs disabled:opacity-40">{extensionsBusy === 'skills' ? 'Saving…' : 'Save Skills'}</button>
+                </div>
+                <div>
+                  <div className="flex justify-between mb-2"><label className="text-xs text-lg-text-dim">Workspace Sub-agents</label><button onClick={() => setAgentsConfigText(JSON.stringify({ agents: [{ id: 'reviewer', name: 'Reviewer', description: 'Independent architecture and code reviewer.', systemPrompt: 'Find concrete correctness, security, and maintainability problems. Prioritize evidence over style.', modelProfile: 'quality', allowedTools: ['read_file', 'list_directory', 'search_code'], maxIterations: 6, enabled: true }] }, null, 2))} className="text-xs text-lg-accent">Example</button></div>
+                  <textarea value={agentsConfigText} onChange={event => setAgentsConfigText(event.target.value)} spellCheck={false} className="w-full h-64 bg-[#0b0b0d] border border-lg-border rounded-lg p-3 font-mono text-[10px] leading-4 text-lg-text resize-y outline-none focus:border-lg-accent" />
+                  <button onClick={() => void saveAgents()} disabled={!agentExtensions?.agentsPath || extensionsBusy === 'agents'} className="mt-2 px-3 py-1.5 rounded bg-lg-accent text-white text-xs disabled:opacity-40">{extensionsBusy === 'agents' ? 'Saving…' : 'Save Sub-agents'}</button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="p-3 bg-lg-bg border border-lg-border rounded-lg">
+                  <label className="text-xs font-medium text-lg-text">Skill activation preview</label>
+                  <input value={skillPreviewPrompt} onChange={event => setSkillPreviewPrompt(event.target.value)} placeholder="Try: review the active file or @skill:code-review" className="mt-2 w-full bg-lg-surface border border-lg-border rounded px-2 py-1.5 text-xs text-lg-text" />
+                  <button onClick={() => void previewSkillActivation()} className="mt-2 px-2 py-1 rounded bg-lg-surface2 text-xs text-lg-text">Preview</button>
+                  {skillPreviewResult && <pre className="mt-2 max-h-40 overflow-auto text-[9px] text-lg-text-dim whitespace-pre-wrap">{skillPreviewResult}</pre>}
+                </div>
+                <div className="p-3 bg-lg-bg border border-lg-border rounded-lg">
+                  <label className="text-xs font-medium text-lg-text">Sub-agent test task</label>
+                  <textarea value={subagentTask} onChange={event => setSubagentTask(event.target.value)} rows={4} className="mt-2 w-full bg-lg-surface border border-lg-border rounded p-2 text-xs text-lg-text resize-none" />
+                  {subagentResult && <pre className="mt-2 max-h-40 overflow-auto text-[9px] text-lg-text-dim whitespace-pre-wrap">{subagentResult}</pre>}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {(agentExtensions?.effectiveExtensions || []).length === 0 && <div className="p-4 text-center text-xs text-lg-text-dim border border-lg-border rounded-lg">No Skills or Sub-agents configured.</div>}
+                {(agentExtensions?.effectiveExtensions || []).map(extension => (
+                  <div key={`${extension.kind}-${extension.id}`} className="p-3 bg-lg-bg border border-lg-border rounded-lg flex items-start gap-3">
+                    <span className={`mt-1 w-2.5 h-2.5 rounded-full ${extension.trusted ? 'bg-lg-success' : 'bg-lg-warning'}`} />
+                    <div className="flex-1 min-w-0"><div className="flex items-center gap-2"><span className="text-sm font-medium text-lg-text">{extension.name}</span><span className="text-[9px] text-lg-accent">{extension.kind}</span><span className="text-[9px] text-lg-text-dim">{extension.source}</span>{!extension.trusted && <span className="text-[9px] text-lg-warning">approval required</span>}</div><p className="mt-1 text-xs text-lg-text-dim">{extension.description}</p><div className="mt-1 text-[9px] font-mono text-lg-text-dim">{extension.summary}</div></div>
+                    <div className="flex gap-2">{!extension.trusted && <button onClick={() => void trustExtension(extension)} disabled={extensionsBusy === extension.id} className="px-2 py-1 rounded bg-lg-warning text-black text-[10px]">Trust</button>}{extension.kind === 'subagent' && <button onClick={() => void runSubagentTest(extension)} disabled={!extension.trusted || extensionsBusy === extension.id || !subagentTask.trim()} className="px-2 py-1 rounded bg-lg-accent text-white text-[10px] disabled:opacity-40">{extensionsBusy === extension.id ? 'Running…' : 'Test'}</button>}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="flex justify-end gap-2 p-4 border-t border-lg-border">
@@ -504,13 +943,15 @@ export function SettingsModal(): JSX.Element | null {
           >
             Cancel
           </button>
-          <button
-            type="button"
-            onClick={handleSave}
-            className="px-3 py-1.5 bg-lg-accent hover:bg-lg-accent-hover text-white text-xs rounded-lg"
-          >
-            Save
-          </button>
+          {activeTab !== 'mcp' && activeTab !== 'hooks' && activeTab !== 'agents' && (
+            <button
+              type="button"
+              onClick={handleSave}
+              className="px-3 py-1.5 bg-lg-accent hover:bg-lg-accent-hover text-white text-xs rounded-lg"
+            >
+              Save
+            </button>
+          )}
         </div>
       </div>
     </div>

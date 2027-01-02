@@ -28,6 +28,12 @@ import { modelRouter } from '../routing/modelRouter'
 import { modelPerformance } from '../routing/modelPerformance'
 import { checkpointManager } from '../checkpoints/manager'
 import { applyFileChanges } from '../checkpoints/applyChanges'
+import { steeringManager } from '../steering/manager'
+import { mcpManager } from '../mcp/manager'
+import { hookManager } from '../hooks/manager'
+import { skillManager } from '../agents/skills'
+import { subagentManager } from '../agents/subagents'
+import { validationManager } from '../validation/manager'
 import type { EngineConfig, EngineStatus, ChatMessage, ChatRequestOptions } from '../engine/types'
 import type { BackendConfig, DownloadProgress, ModelSource } from '../backends/types'
 
@@ -269,6 +275,20 @@ export function registerIpcHandlers(): void {
     })
     if (result.canceled || !result.filePaths[0]) return { canceled: true, path: null }
     toolsManager.setWorkspace(result.filePaths[0])
+    await mcpManager.setWorkspace(result.filePaths[0]).catch(error => {
+      console.error('[MCP] Unable to load workspace config:', error)
+    })
+    await hookManager.setWorkspace(result.filePaths[0]).catch(error => {
+      console.error('[Hooks] Unable to load workspace config:', error)
+    })
+    await Promise.all([
+      skillManager.setWorkspace(result.filePaths[0]),
+      subagentManager.setWorkspace(result.filePaths[0]),
+      validationManager.setWorkspace(result.filePaths[0])
+    ]).catch(error => console.error('[Agents] Unable to load workspace extensions:', error))
+    void hookManager.runEvent('workspaceOpen', { path: result.filePaths[0] }).catch(error => {
+      console.error('[Hooks] workspaceOpen failed:', error)
+    })
     return { canceled: false, path: result.filePaths[0] }
   })
 
@@ -483,7 +503,7 @@ ${rtfContent}\\par
     let generatedCharacters = 0
     let lastLiveMetricAt = startedAt
     let routedModel = engineManager.getConfig()?.modelName || 'unknown'
-    const systemPrompt = [
+    let systemPrompt = [
       'You are a senior web designer and frontend developer.',
       'Generate one complete, self-contained index.html file.',
       'Place CSS inside <style> and JavaScript inside <script>.',
@@ -503,6 +523,11 @@ ${rtfContent}\\par
       const routing = await modelRouter.route(userPrompt, 'website')
       routedModel = routing.model
       heartbeat.update('preparing', `${routing.model}: ${routing.reason}`)
+      const workspace = toolsManager.getWorkspace()
+      if (workspace) {
+        const steering = await steeringManager.buildContext(workspace, ['index.html'], userPrompt)
+        if (steering.content) systemPrompt += `\n\n${steering.content}`
+      }
 
       let accumulatedOutput = ''
       const runRound = async (
@@ -676,7 +701,7 @@ ${rtfContent}\\par
       routedModel = routing.model
       heartbeat.update('preparing', `${routing.model}: ${routing.reason}`)
 
-      await agentOrchestrator.execute(
+      const execution = await agentOrchestrator.execute(
         request.history,
         request.editorContext || {},
         // onToken
@@ -726,7 +751,7 @@ ${rtfContent}\\par
           wc.send('engine:metrics', { tokensPerSecond })
         }
       )
-      return { success: true }
+      return { success: execution.success, error: execution.error }
     } catch (error) {
       heartbeat.stop('error')
       if (!recorded) {
@@ -764,7 +789,13 @@ ${rtfContent}\\par
   // --- File System ---
   ipcMain.handle('fs:listDirectory', async (_e, path: string) => toolsManager.listDirectory(path || '.'))
   ipcMain.handle('fs:readFile', async (_e, path: string) => toolsManager.readFile(path))
-  ipcMain.handle('fs:writeFile', async (_e, path: string, content: string) => toolsManager.writeFile(path, content))
+  ipcMain.handle('fs:writeFile', async (_e, path: string, content: string) => {
+    const before = await hookManager.runEvent('beforeFileWrite', { path, content: content.slice(0, 50000), source: 'editor' })
+    if (!before.allowed) return { success: false, error: before.reason || `Blocked by hook ${before.blockedBy}` }
+    const result = await toolsManager.writeFile(path, content)
+    await hookManager.runEvent('afterFileWrite', { path, success: result.success, source: 'editor' }).catch(() => {})
+    return result
+  })
   ipcMain.handle('fs:searchCode', async (_e, query: string, path: string) => toolsManager.searchCode(query, path || '.'))
 
   ipcMain.handle('files:applyChanges', async (_event, request: {
@@ -773,7 +804,19 @@ ${rtfContent}\\par
   }) => {
     const workspace = toolsManager.getWorkspace()
     if (!workspace) return { success: false, error: 'No workspace is open', files: [] }
-    return applyFileChanges(workspace, request)
+    for (const change of request?.changes || []) {
+      const before = await hookManager.runEvent('beforeFileWrite', {
+        path: change.path,
+        content: typeof change.content === 'string' ? change.content.slice(0, 50000) : '',
+        source: 'generated_batch'
+      })
+      if (!before.allowed) return { success: false, error: before.reason || `Blocked by hook ${before.blockedBy}`, files: [] }
+    }
+    const result = await applyFileChanges(workspace, request)
+    if (result.success) {
+      await Promise.all(result.files.map(path => hookManager.runEvent('afterFileWrite', { path, success: true, source: 'generated_batch' }).catch(() => null)))
+    }
+    return result
   })
 
   ipcMain.handle('checkpoints:latest', async () => {
@@ -795,7 +838,24 @@ ${rtfContent}\\par
 
   // --- Workspace ---
   ipcMain.handle('workspace:get', async () => ({ path: toolsManager.getWorkspace() }))
-  ipcMain.handle('workspace:set', async (_e, path: string) => { toolsManager.setWorkspace(path); return { success: true } })
+  ipcMain.handle('workspace:set', async (_e, path: string) => {
+    toolsManager.setWorkspace(path)
+    await mcpManager.setWorkspace(path).catch(error => {
+      console.error('[MCP] Unable to load workspace config:', error)
+    })
+    await hookManager.setWorkspace(path).catch(error => {
+      console.error('[Hooks] Unable to load workspace config:', error)
+    })
+    await Promise.all([
+      skillManager.setWorkspace(path),
+      subagentManager.setWorkspace(path),
+      validationManager.setWorkspace(path)
+    ]).catch(error => console.error('[Agents] Unable to load workspace extensions:', error))
+    void hookManager.runEvent('workspaceOpen', { path }).catch(error => {
+      console.error('[Hooks] workspaceOpen failed:', error)
+    })
+    return { success: true }
+  })
 
   // === Backend Management ===
 

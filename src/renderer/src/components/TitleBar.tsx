@@ -26,6 +26,7 @@ export function TitleBar(): JSX.Element {
     setSettingsModalOpen
   } = useAppStore()
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null)
+  const [appVersion, setAppVersion] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
@@ -34,6 +35,9 @@ export function TitleBar(): JSX.Element {
     })
     void window.iuman.getUpdateStatus().then(status => {
       if (active) setUpdateStatus(status)
+    })
+    void window.iuman.getAppInfo().then(info => {
+      if (active) setAppVersion(info.version)
     })
     void window.iuman.checkForUpdates().then(status => {
       if (active) setUpdateStatus(status)
@@ -54,7 +58,8 @@ export function TitleBar(): JSX.Element {
   const modes: { key: typeof mode; label: string; icon: string }[] = [
     { key: 'coding', label: 'Coding', icon: '⌨️' },
     { key: 'browser', label: 'Browser', icon: '🌐' },
-    { key: 'writing', label: 'Writing', icon: '✍️' }
+    { key: 'writing', label: 'Writing', icon: '✍️' },
+    { key: 'specs', label: 'Specs', icon: '📋' }
   ]
 
   const handleUndo = async (): Promise<void> => {
@@ -120,6 +125,7 @@ export function TitleBar(): JSX.Element {
           className="w-7 h-7 rounded-md object-cover shadow-sm"
         />
         <span className="text-xs font-semibold tracking-[0.18em] text-lg-text">IUMAN</span>
+        {appVersion && <span className="text-[10px] font-mono text-lg-text-dim">v{appVersion}</span>}
         {showUpgrade && (
           <button
             onClick={() => void handleUpgrade()}

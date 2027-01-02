@@ -138,6 +138,25 @@ try {
   assert.equal(configuration.effectiveServers.find(server => server.name === 'calculator')?.trusted, false)
   await assert.rejects(manager.trustAndConnect('remote'), /allowRemote/)
 
+  // The built-in starter pack generates and connects a dependency-free local server.
+  const starterWorkspace = join(root, 'starter-workspace')
+  await fs.mkdir(starterWorkspace, { recursive: true })
+  await fs.writeFile(join(starterWorkspace, 'package.json'), JSON.stringify({ name: 'starter', scripts: { test: 'echo ok' } }))
+  const starterManager = new McpManager(join(root, 'starter-user'))
+  await starterManager.setWorkspace(starterWorkspace)
+  let starterConfiguration = await starterManager.createStarterPack()
+  assert(starterConfiguration.workspaceConfig.mcpServers['iuman-workspace-tools'])
+  await fs.access(join(starterWorkspace, '.iuman', 'mcp-servers', 'workspace-tools.mjs'))
+  let starterServers = await starterManager.trustAndConnect('iuman-workspace-tools')
+  assert.equal(starterServers[0].state, 'connected')
+  assert.equal(starterServers[0].toolCount, 5)
+  const diagnosticsTool = starterManager.getToolDefinitions().find(tool => tool.function.name.endsWith('workspace_diagnostics'))
+  assert(diagnosticsTool)
+  const diagnostics = await starterManager.callTool(diagnosticsTool!.function.name, {})
+  assert.equal(diagnostics.success, true)
+  assert.match(JSON.stringify(diagnostics.data), /starter/)
+  await starterManager.closeAll()
+
   const trust = JSON.parse(await fs.readFile(join(userRoot, 'mcp-trust.json'), 'utf8')) as Record<string, string>
   assert(Object.keys(trust).some(key => key.includes('calculator')))
   assert(Object.values(trust).every(value => /^[a-f0-9]{64}$/.test(value)))

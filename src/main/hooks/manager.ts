@@ -157,6 +157,14 @@ export class HookManager {
     })
   }
 
+  async revokeWorkspaceTrust(): Promise<void> {
+    if (!this.workspace) return
+    const trust = await this.readTrust()
+    const prefix = `workspace:${this.workspace}:`
+    for (const key of Object.keys(trust)) if (key.startsWith(prefix)) delete trust[key]
+    await this.writeTrust(trust)
+  }
+
   async trustHook(id: string): Promise<HookStatus[]> {
     await this.ensureLoaded()
     const effective = this.requireHook(id)

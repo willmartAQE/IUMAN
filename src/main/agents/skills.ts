@@ -123,6 +123,14 @@ export class SkillManager {
     }))
   }
 
+  async revokeWorkspaceTrust(): Promise<void> {
+    if (!this.workspace) return
+    const trust = await this.readTrust()
+    const prefix = `workspace:${this.workspace}:`
+    for (const key of Object.keys(trust)) if (key.startsWith(prefix)) delete trust[key]
+    await this.writeTrust(trust)
+  }
+
   async trust(id: string): Promise<void> {
     await this.ensureLoaded()
     const skill = this.effective.get(id)

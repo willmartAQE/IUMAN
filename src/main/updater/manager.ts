@@ -17,7 +17,8 @@ import { buildInstallerScripts } from './installer'
 const execFileAsync = promisify(execFile)
 const RELEASE_API = 'https://api.github.com/repos/willmartAQE/IUMAN/releases/latest'
 const UPDATE_ROOT = join(homedir(), '.iuman', 'updates')
-const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
+const CHECK_INTERVAL_MS = 15 * 60 * 1000
+const FOCUS_CHECK_MIN_AGE_MS = 5 * 60 * 1000
 
 export type UpdatePhase = 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'installing' | 'error'
 
@@ -40,6 +41,7 @@ class UpdateManager {
   private checkPromise: Promise<UpdateStatus> | null = null
   private installPromise: Promise<{ success: boolean; error?: string }> | null = null
   private interval: NodeJS.Timeout | null = null
+  private lastCheckedAt = 0
 
   registerIpcHandlers(): void {
     ipcMain.handle('updates:status', async () => this.status)
@@ -58,6 +60,11 @@ class UpdateManager {
     this.interval = null
   }
 
+  async checkIfDue(): Promise<UpdateStatus> {
+    if (Date.now() - this.lastCheckedAt < FOCUS_CHECK_MIN_AGE_MS) return this.status
+    return this.checkForUpdates()
+  }
+
   async checkForUpdates(): Promise<UpdateStatus> {
     if (this.checkPromise) return this.checkPromise
     if (this.status.phase === 'downloading' || this.status.phase === 'installing') return this.status
@@ -69,6 +76,7 @@ class UpdateManager {
   }
 
   private async performCheck(): Promise<UpdateStatus> {
+    this.lastCheckedAt = Date.now()
     this.setStatus({
       phase: 'checking',
       currentVersion: app.getVersion(),

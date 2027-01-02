@@ -89,6 +89,7 @@ export interface IUMANAPI {
   // MCP
   getMcpConfiguration: () => Promise<{ success: boolean; configuration?: McpConfigurationResult; error?: string }>
   saveMcpWorkspaceConfig: (config: McpConfigFile) => Promise<{ success: boolean; configuration?: McpConfigurationResult; error?: string }>
+  createMcpStarterPack: () => Promise<{ success: boolean; configuration?: McpConfigurationResult; error?: string }>
   trustAndConnectMcp: (name: string) => Promise<{ success: boolean; servers: McpServerStatus[]; error?: string }>
   connectMcp: (name: string) => Promise<{ success: boolean; servers: McpServerStatus[]; error?: string }>
   disconnectMcp: (name: string) => Promise<{ success: boolean; servers: McpServerStatus[]; error?: string }>
@@ -104,6 +105,8 @@ export interface IUMANAPI {
   trustAgentExtension: (kind: 'skill' | 'subagent', id: string) => Promise<{ success: boolean; configuration?: AgentExtensionsConfiguration; error?: string }>
   previewSkills: (prompt: string, filePaths: string[]) => Promise<{ success: boolean; context?: { content: string; activated: string[] }; error?: string }>
   testSubagent: (id: string, task: string) => Promise<{ success: boolean; data?: unknown; error?: string }>
+  exportWorkspaceSetup: () => Promise<{ success: boolean; canceled?: boolean; path?: string; warnings?: string[]; error?: string }>
+  importWorkspaceSetup: () => Promise<{ success: boolean; canceled?: boolean; source?: string; error?: string }>
   // Automatic validation
   getValidationConfiguration: () => Promise<{ success: boolean; configuration?: ValidationConfigurationResult; error?: string }>
   saveValidationConfiguration: (config: ValidationConfig) => Promise<{ success: boolean; configuration?: ValidationConfigurationResult; error?: string }>
@@ -373,6 +376,7 @@ contextBridge.exposeInMainWorld('iuman', {
   // MCP
   getMcpConfiguration: () => ipcRenderer.invoke('mcp:getConfiguration'),
   saveMcpWorkspaceConfig: (config: McpConfigFile) => ipcRenderer.invoke('mcp:saveWorkspaceConfig', config),
+  createMcpStarterPack: () => ipcRenderer.invoke('mcp:createStarterPack'),
   trustAndConnectMcp: (name: string) => ipcRenderer.invoke('mcp:trustAndConnect', name),
   connectMcp: (name: string) => ipcRenderer.invoke('mcp:connect', name),
   disconnectMcp: (name: string) => ipcRenderer.invoke('mcp:disconnect', name),
@@ -388,6 +392,8 @@ contextBridge.exposeInMainWorld('iuman', {
   trustAgentExtension: (kind: 'skill' | 'subagent', id: string) => ipcRenderer.invoke('extensions:trust', kind, id),
   previewSkills: (prompt: string, filePaths: string[]) => ipcRenderer.invoke('extensions:previewSkills', prompt, filePaths),
   testSubagent: (id: string, task: string) => ipcRenderer.invoke('extensions:testAgent', id, task),
+  exportWorkspaceSetup: () => ipcRenderer.invoke('extensions:exportBundle'),
+  importWorkspaceSetup: () => ipcRenderer.invoke('extensions:importBundle'),
   // Automatic validation
   getValidationConfiguration: () => ipcRenderer.invoke('validation:getConfiguration'),
   saveValidationConfiguration: (config: ValidationConfig) => ipcRenderer.invoke('validation:saveConfiguration', config),

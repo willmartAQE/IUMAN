@@ -70,7 +70,7 @@ npm run build:mac
 `npm run build:mac` creates ARM64 DMG and ZIP artifacts under `dist/`.
 
 ## Automatic Updates
-IUMAN checks the latest stable GitHub release at startup and every six hours. When a newer version is available, an **Upgrade to x.y.z** button appears beside the IUMAN logo in the title bar. Clicking it:
+IUMAN checks the latest stable GitHub release at startup, when the app regains focus after five minutes, and every fifteen minutes while running. When a newer version is available, an **Upgrade to x.y.z** button appears beside the IUMAN logo in the title bar. Clicking it:
 
 1. downloads the Apple Silicon ZIP from the official IUMAN GitHub release;
 2. verifies its published SHA-256 checksum, bundle identifier, version, and macOS code seal;
@@ -192,6 +192,16 @@ Steering files use Markdown with frontmatter and support three inclusion modes:
 - **Manual** — included only when the prompt references `@steering:<name>`.
 
 IUMAN can generate initial Product, Technology, and Project Structure files from the workspace README, `package.json`, scripts, dependencies, and directory tree. The Steering editor includes a context preview showing exactly which files will be injected and why. Context is capped before it reaches the local model to preserve generation capacity.
+
+## Extension Setup Wizard
+Settings now includes visual setup flows for MCP and Skills:
+
+- **Add MCP Server** builds stdio or Streamable HTTP entries without hand-editing JSON.
+- **Create local Git/Workspace Starter Pack** generates a dependency-free MCP server under `.iuman/mcp-servers/` with read-only Git status, diff, log, package scripts, and workspace diagnostics tools.
+- **Create Skill** offers Code Review, Test Writer, Documentation, Security Audit, Release Safety, and UI/UX Review templates with editable triggers, globs, and instructions.
+- **Import setup / Export setup** shares MCP, Hooks, Skills, Agents, validation, and Steering as one JSON bundle.
+
+Exports replace literal MCP headers and environment values with `${env:...}` placeholders before writing the bundle. Imports create a private backup under `.iuman/setup-import-backup-*.json`, replace workspace extension configuration, and revoke all imported trust so every command and instruction must be reviewed again.
 
 ## Model Context Protocol (MCP)
 IUMAN includes the official MCP TypeScript v2 client and supports:

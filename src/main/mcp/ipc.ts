@@ -18,6 +18,14 @@ export function registerMcpIpcHandlers(): void {
     }
   })
 
+  ipcMain.handle('mcp:createStarterPack', async () => {
+    try {
+      return { success: true, configuration: await mcpManager.createStarterPack() }
+    } catch (error) {
+      return { success: false, error: (error as Error).message }
+    }
+  })
+
   ipcMain.handle('mcp:trustAndConnect', async (_event, name: string) => {
     try {
       return { success: true, servers: await mcpManager.trustAndConnect(String(name)) }

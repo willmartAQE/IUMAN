@@ -150,6 +150,33 @@ export class McpManager {
     return this.getConfiguration()
   }
 
+  async createStarterPack(): Promise<McpConfigurationResult> {
+    if (!this.workspace) throw new Error('Open a workspace before creating the MCP starter pack')
+    const serverDirectory = join(this.workspace, '.iuman', 'mcp-servers')
+    const serverPath = join(serverDirectory, 'workspace-tools.mjs')
+    await fs.mkdir(serverDirectory, { recursive: true })
+    const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string; defaultApp?: boolean }).resourcesPath
+    const templatePath = resourcesPath && !process.defaultApp
+      ? join(resourcesPath, 'mcp', 'workspace-tools.mjs')
+      : resolve(process.cwd(), 'resources', 'mcp', 'workspace-tools.mjs')
+    const serverSource = await fs.readFile(templatePath, 'utf-8')
+    const temporary = `${serverPath}.tmp`
+    await fs.writeFile(temporary, serverSource, 'utf-8')
+    await fs.rename(temporary, serverPath)
+    const config = await this.readConfig(this.workspaceConfigPath())
+    config.mcpServers['iuman-workspace-tools'] = {
+      type: 'stdio',
+      command: '${iumanExecutable}',
+      args: ['${workspaceFolder}/.iuman/mcp-servers/workspace-tools.mjs'],
+      env: {
+        ELECTRON_RUN_AS_NODE: '1',
+        IUMAN_WORKSPACE: '${workspaceFolder}'
+      },
+      enabled: true
+    }
+    return this.saveWorkspaceConfig(config)
+  }
+
   async listServers(): Promise<McpServerStatus[]> {
     await this.ensureLoaded()
     const trust = await this.readTrust()
@@ -180,6 +207,14 @@ export class McpManager {
     })
   }
 
+  async revokeWorkspaceTrust(): Promise<void> {
+    if (!this.workspace) return
+    const trust = await this.readTrust()
+    const prefix = `workspace:${this.workspace}:`
+    for (const key of Object.keys(trust)) if (key.startsWith(prefix)) delete trust[key]
+    await this.writeTrust(trust)
+  }
+
   async trustAndConnect(name: string): Promise<McpServerStatus[]> {
     await this.ensureLoaded()
     const effective = this.requireServer(name)
@@ -199,7 +234,7 @@ export class McpManager {
     if (this.connections.get(name)?.state === 'connected') return
     await this.disconnect(name)
 
-    const client = new Client({ name: 'IUMAN', version: '0.1.2' })
+    const client = new Client({ name: 'IUMAN', version: '0.1.3' })
     let transport: StdioClientTransport | StreamableHTTPClientTransport
     let connection: ConnectedServer
     try {
@@ -313,6 +348,7 @@ export class McpManager {
     const workspace = this.workspace
     const substitute = (value: string): string => value
       .replaceAll('${workspaceFolder}', workspace || '')
+      .replaceAll('${iumanExecutable}', process.execPath)
       .replace(/\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g, (_match, name: string) => process.env[name] || '')
     let cwd = workspace || process.cwd()
     if (config.cwd) {

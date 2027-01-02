@@ -17,8 +17,13 @@ import { hookManager } from './hooks/manager'
 import { registerAgentExtensionIpcHandlers } from './agents/ipc'
 import { skillManager } from './agents/skills'
 import { subagentManager } from './agents/subagents'
+import { runSubagent } from './agents/runner'
 import { registerValidationIpcHandlers } from './validation/ipc'
 import { validationManager } from './validation/manager'
+import { runValidationReview } from './validation/reviewer'
+
+subagentManager.setExecutor(runSubagent)
+validationManager.setReviewer(runValidationReview)
 
 function migrateLegacyData(): void {
   try {
@@ -137,6 +142,10 @@ function createWindow(splash?: { window: BrowserWindow; createdAt: number }): Br
       if (splash && !splash.window.isDestroyed()) splash.window.close()
       if (!mainWindow.isDestroyed()) mainWindow.show()
     }, Math.max(0, minimumSplashTime - elapsed))
+  })
+
+  mainWindow.on('focus', () => {
+    void updateManager.checkIfDue()
   })
 
   // Apertura link esterni nel browser di sistema

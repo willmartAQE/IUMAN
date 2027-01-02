@@ -54,6 +54,13 @@ export function parseReviewVerdict(output: string): 'pass' | 'fail' | null {
   return null
 }
 
+export type ValidationReviewer = (
+  spec: SpecData,
+  task: SpecTask,
+  tests: ValidationCommandResult[],
+  onRunner: (runner: { cancel: () => void } | null) => void
+) => Promise<NonNullable<TaskValidationResult['review']>>
+
 export class ValidationManager {
   private workspace: string | null = null
   private readonly userRoot: string
@@ -61,11 +68,16 @@ export class ValidationManager {
   private config: ValidationConfig = DEFAULT_CONFIG
   private activeProcess: ChildProcess | null = null
   private activeRunner: { cancel: () => void } | null = null
+  private reviewer: ValidationReviewer | null = null
   private cancelled = false
 
   constructor(userRoot: string = join(homedir(), '.iuman'), checkpoints: CheckpointManager = checkpointManager) {
     this.userRoot = userRoot
     this.checkpoints = checkpoints
+  }
+
+  setReviewer(reviewer: ValidationReviewer): void {
+    this.reviewer = reviewer
   }
 
   async setWorkspace(workspace: string | null): Promise<void> {
@@ -93,6 +105,13 @@ export class ValidationManager {
     await fs.writeFile(temporary, JSON.stringify(this.config, null, 2), 'utf-8')
     await fs.rename(temporary, path)
     return this.getConfiguration()
+  }
+
+  async revokeWorkspaceTrust(): Promise<void> {
+    if (!this.workspace) return
+    const trust = await this.readTrust()
+    delete trust[this.trustKey()]
+    await this.writeTrust(trust)
   }
 
   async trust(): Promise<ValidationConfigurationResult> {
@@ -222,52 +241,13 @@ export class ValidationManager {
   }
 
   private async runReview(spec: SpecData, task: SpecTask, tests: ValidationCommandResult[]): Promise<NonNullable<TaskValidationResult['review']>> {
+    if (!this.reviewer) return { verdict: 'error', output: '', error: 'Review agent is not initialized' }
     try {
-      const { modelRouter } = await import('../routing/modelRouter')
-      const { AgentOrchestrator } = await import('../agent/orchestrator')
-      await modelRouter.route(`quality code review for ${task.title}`, 'coding')
-      const runner = new AgentOrchestrator({
-        rolePrompt: [
-          'You are an independent code review and validation agent.',
-          'Inspect the implemented task against its requirements and design using read-only tools.',
-          'Report only concrete correctness, security, regression, and missing-test issues.',
-          'End with exactly VERDICT: PASS or VERDICT: FAIL.'
-        ].join('\n'),
-        allowedTools: ['read_file', 'list_directory', 'search_code'],
-        includeDelegates: false,
-        enableHooks: false,
-        maxIterations: 8
-      })
-      runner.setConfig({ requireConfirmation: false })
-      this.activeRunner = runner
-      let output = ''
-      let errorMessage: string | undefined
-      const testSummary = tests.map(test => `${test.command}: ${test.success ? 'PASS' : 'FAIL'}\n${test.output.slice(-2000)}`).join('\n\n')
-      const result = await runner.execute(
-        [{ role: 'user', content: [
-          `Review task ${task.id}: ${task.title}`,
-          task.description,
-          `Requirements:\n${spec.requirements.slice(0, 3000)}`,
-          `Design:\n${spec.design.slice(0, 3000)}`,
-          `Validation command results:\n${testSummary || 'No commands configured.'}`
-        ].join('\n\n') }],
-        {},
-        token => { output = `${output}${token}`.slice(-50000) },
-        () => {},
-        error => { errorMessage = error },
-        () => {},
-        () => {},
-        undefined,
-        undefined
-      )
-      this.activeRunner = null
-      if (!result.success || errorMessage) return { verdict: 'error', output, error: result.error || errorMessage }
-      const verdict = parseReviewVerdict(output)
-      if (verdict) return { verdict, output }
-      return { verdict: 'error', output, error: 'Review agent did not return a verdict' }
+      return await this.reviewer(spec, task, tests, runner => { this.activeRunner = runner })
     } catch (error) {
-      this.activeRunner = null
       return { verdict: 'error', output: '', error: (error as Error).message }
+    } finally {
+      this.activeRunner = null
     }
   }
 

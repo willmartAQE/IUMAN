@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { useAppStore } from '../../store'
 import type { McpConfigFile, McpConfigurationResult, McpServerStatus } from '@shared/mcp'
 import type { HookEvent, HooksConfigFile, HooksConfigurationResult, HookStatus } from '@shared/hooks'
-import type { AgentExtensionsConfiguration, ExtensionStatus, SkillsConfigFile, SubagentsConfigFile } from '@shared/agents'
+import type { AgentExtensionsConfiguration, AgentSkill, ExtensionStatus, SkillsConfigFile, SubagentsConfigFile } from '@shared/agents'
 import type { ValidationConfig, ValidationConfigurationResult } from '@shared/validation'
 
 interface ModelInfo {
@@ -36,7 +36,7 @@ interface RoutingStat {
  * Modal per le impostazioni dell'engine.
  */
 export function SettingsModal(): JSX.Element | null {
-  const { settingsModalOpen, setSettingsModalOpen, engineStatus } = useAppStore()
+  const { settingsModalOpen, setSettingsModalOpen, engineStatus, showToast } = useAppStore()
   const [port, setPort] = useState('11434')
   const [modelName, setModelName] = useState('')
   const [contextLength, setContextLength] = useState('16384')
@@ -56,6 +56,14 @@ export function SettingsModal(): JSX.Element | null {
   const [mcpConfigText, setMcpConfigText] = useState('{\n  "mcpServers": {}\n}')
   const [mcpBusy, setMcpBusy] = useState<string | null>(null)
   const [mcpError, setMcpError] = useState<string | null>(null)
+  const [showMcpWizard, setShowMcpWizard] = useState(false)
+  const [mcpWizardName, setMcpWizardName] = useState('local-tools')
+  const [mcpWizardType, setMcpWizardType] = useState<'stdio' | 'http'>('stdio')
+  const [mcpWizardCommand, setMcpWizardCommand] = useState('node')
+  const [mcpWizardArgs, setMcpWizardArgs] = useState('${workspaceFolder}/tools/mcp-server.mjs')
+  const [mcpWizardUrl, setMcpWizardUrl] = useState('http://127.0.0.1:3000/mcp')
+  const [mcpWizardEnv, setMcpWizardEnv] = useState('{}')
+  const [mcpWizardAllowRemote, setMcpWizardAllowRemote] = useState(false)
   const [hooksConfiguration, setHooksConfiguration] = useState<HooksConfigurationResult | null>(null)
   const [hooksConfigText, setHooksConfigText] = useState('{\n  "hooks": []\n}')
   const [hooksBusy, setHooksBusy] = useState<string | null>(null)
@@ -69,6 +77,14 @@ export function SettingsModal(): JSX.Element | null {
   const [skillPreviewResult, setSkillPreviewResult] = useState('')
   const [subagentTask, setSubagentTask] = useState('Review the workspace architecture and identify the highest-risk issue.')
   const [subagentResult, setSubagentResult] = useState('')
+  const [showSkillWizard, setShowSkillWizard] = useState(false)
+  const [skillWizardTemplate, setSkillWizardTemplate] = useState('code-review')
+  const [skillWizardName, setSkillWizardName] = useState('Code review')
+  const [skillWizardDescription, setSkillWizardDescription] = useState('Review code for correctness and maintainability.')
+  const [skillWizardActivation, setSkillWizardActivation] = useState<'auto' | 'manual'>('auto')
+  const [skillWizardTriggers, setSkillWizardTriggers] = useState('review, audit')
+  const [skillWizardPatterns, setSkillWizardPatterns] = useState('src/**/*.ts\nsrc/**/*.tsx')
+  const [skillWizardInstructions, setSkillWizardInstructions] = useState('Inspect behavior, edge cases, security, regressions, and tests. Report concrete findings by severity with file paths.')
   const [validationConfiguration, setValidationConfiguration] = useState<ValidationConfigurationResult | null>(null)
   const [validationConfigText, setValidationConfigText] = useState(JSON.stringify({ enabled: false, runReview: true, testCommands: [], failTaskOnReviewFindings: true, failTaskOnTestFailure: true }, null, 2))
   const [validationBusy, setValidationBusy] = useState(false)
@@ -183,6 +199,42 @@ export function SettingsModal(): JSX.Element | null {
     }
   }
 
+  const addMcpFromWizard = async (): Promise<void> => {
+    setMcpBusy('wizard')
+    setMcpError(null)
+    try {
+      if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(mcpWizardName)) throw new Error('Server name may contain letters, numbers, underscore, and hyphen')
+      const config = JSON.parse(mcpConfigText) as McpConfigFile
+      config.mcpServers ||= {}
+      config.mcpServers[mcpWizardName] = mcpWizardType === 'stdio'
+        ? {
+            type: 'stdio',
+            command: mcpWizardCommand.trim(),
+            args: mcpWizardArgs.split('\n').map(value => value.trim()).filter(Boolean),
+            env: JSON.parse(mcpWizardEnv || '{}') as Record<string, string>,
+            enabled: true
+          }
+        : { type: 'http', url: mcpWizardUrl.trim(), allowRemote: mcpWizardAllowRemote, enabled: true }
+      const result = await window.iuman.saveMcpWorkspaceConfig(config)
+      if (!result.success || !result.configuration) throw new Error(result.error || 'Unable to add MCP server')
+      setMcpConfiguration(result.configuration)
+      setMcpConfigText(JSON.stringify(result.configuration.workspaceConfig, null, 2))
+      setShowMcpWizard(false)
+    } catch (error) { setMcpError((error as Error).message) }
+    finally { setMcpBusy(null) }
+  }
+
+  const createMcpStarterPack = async (): Promise<void> => {
+    setMcpBusy('starter')
+    const result = await window.iuman.createMcpStarterPack()
+    if (result.success && result.configuration) {
+      setMcpConfiguration(result.configuration)
+      setMcpConfigText(JSON.stringify(result.configuration.workspaceConfig, null, 2))
+      setMcpError(null)
+    } else setMcpError(result.error || 'Unable to create MCP starter pack')
+    setMcpBusy(null)
+  }
+
   const updateMcpServers = (servers: McpServerStatus[]): void => {
     setMcpConfiguration(current => current ? { ...current, effectiveServers: servers } : current)
   }
@@ -282,6 +334,28 @@ export function SettingsModal(): JSX.Element | null {
     setExtensionsError(null)
   }
 
+  const exportWorkspaceSetup = async (): Promise<void> => {
+    const result = await window.iuman.exportWorkspaceSetup()
+    if (result.canceled) return
+    if (!result.success) {
+      setExtensionsError(result.error || 'Unable to export workspace setup')
+      return
+    }
+    showToast(`Workspace setup exported${result.warnings?.length ? ` with ${result.warnings.length} secret placeholder replacement${result.warnings.length === 1 ? '' : 's'}` : ''}.`, 'success')
+  }
+
+  const importWorkspaceSetup = async (): Promise<void> => {
+    if (!window.confirm('Import and replace the workspace MCP, Hooks, Skills, Agents, validation, and Steering configuration? Imported extensions will require approval.')) return
+    const result = await window.iuman.importWorkspaceSetup()
+    if (result.canceled) return
+    if (!result.success) {
+      setExtensionsError(result.error || 'Unable to import workspace setup')
+      return
+    }
+    await Promise.all([loadAgentExtensions(), loadMcpConfiguration(), loadHooksConfiguration(), loadValidationConfiguration()])
+    showToast('Workspace setup imported. Review and trust each extension before use.', 'success')
+  }
+
   const saveSkills = async (): Promise<void> => {
     setExtensionsBusy('skills')
     try {
@@ -289,6 +363,52 @@ export function SettingsModal(): JSX.Element | null {
       if (!result.success || !result.configuration) throw new Error(result.error || 'Unable to save Skills')
       setAgentExtensions(result.configuration)
       setSkillsConfigText(JSON.stringify(result.configuration.workspaceSkills, null, 2))
+      setExtensionsError(null)
+    } catch (error) { setExtensionsError((error as Error).message) }
+    finally { setExtensionsBusy(null) }
+  }
+
+  const applySkillTemplate = (template: string): void => {
+    const templates: Record<string, Omit<AgentSkill, 'id'>> = {
+      'code-review': { name: 'Code review', description: 'Review code for correctness and maintainability.', activation: 'auto', triggers: ['review', 'audit'], fileMatch: ['src/**/*.ts', 'src/**/*.tsx'], instructions: 'Inspect behavior, edge cases, security, regressions, and tests. Report concrete findings by severity with file paths.' },
+      'test-writer': { name: 'Test writer', description: 'Create focused regression tests for changed behavior.', activation: 'auto', triggers: ['test', 'coverage', 'regression'], fileMatch: ['src/**/*', 'tests/**/*'], instructions: 'Identify observable behavior and write focused tests using the project’s existing test framework. Cover success, failure, and edge cases without over-mocking.' },
+      documentation: { name: 'Documentation', description: 'Write accurate project documentation.', activation: 'manual', triggers: [], fileMatch: ['**/*.md'], instructions: 'Write concise documentation that matches actual behavior and commands. Do not invent APIs or capabilities.' },
+      security: { name: 'Security audit', description: 'Audit trust boundaries and dangerous operations.', activation: 'manual', triggers: ['security', 'audit'], fileMatch: [], instructions: 'Inspect input validation, command execution, filesystem boundaries, secrets, network requests, and authorization. Report exploitable mechanisms with concrete mitigations.' },
+      release: { name: 'Release safety', description: 'Validate release readiness and artifacts.', activation: 'manual', triggers: ['release'], fileMatch: [], instructions: 'Verify version consistency, tests, signatures, checksums, tags, release notes, and uploaded artifacts before publication.' },
+      'ui-review': { name: 'UI and UX review', description: 'Review usability, accessibility, and responsive behavior.', activation: 'auto', triggers: ['ui', 'ux', 'interface'], fileMatch: ['src/**/*.tsx', 'src/**/*.css'], instructions: 'Review hierarchy, states, keyboard access, contrast, labels, overflow, responsiveness, and error feedback. Tie findings to concrete components.' }
+    }
+    const selected = templates[template]
+    if (!selected) return
+    setSkillWizardTemplate(template)
+    setSkillWizardName(selected.name)
+    setSkillWizardDescription(selected.description)
+    setSkillWizardActivation(selected.activation)
+    setSkillWizardTriggers(selected.triggers.join(', '))
+    setSkillWizardPatterns(selected.fileMatch.join('\n'))
+    setSkillWizardInstructions(selected.instructions)
+  }
+
+  const addSkillFromWizard = async (): Promise<void> => {
+    setExtensionsBusy('skill-wizard')
+    try {
+      const config = JSON.parse(skillsConfigText) as SkillsConfigFile
+      const id = skillWizardName.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64)
+      if (!id) throw new Error('Skill name must produce a valid identifier')
+      const skill: AgentSkill = {
+        id,
+        name: skillWizardName.trim(),
+        description: skillWizardDescription.trim(),
+        activation: skillWizardActivation,
+        triggers: skillWizardTriggers.split(',').map(value => value.trim()).filter(Boolean),
+        fileMatch: skillWizardPatterns.split(/[\n,]/).map(value => value.trim()).filter(Boolean),
+        instructions: skillWizardInstructions.trim()
+      }
+      config.skills = [...(config.skills || []).filter(existing => existing.id !== id), skill]
+      const result = await window.iuman.saveWorkspaceSkills(config)
+      if (!result.success || !result.configuration) throw new Error(result.error || 'Unable to create Skill')
+      setAgentExtensions(result.configuration)
+      setSkillsConfigText(JSON.stringify(result.configuration.workspaceSkills, null, 2))
+      setShowSkillWizard(false)
       setExtensionsError(null)
     } catch (error) { setExtensionsError((error as Error).message) }
     finally { setExtensionsBusy(null) }
@@ -782,6 +902,17 @@ export function SettingsModal(): JSX.Element | null {
               </div>
 
               {mcpError && <div className="p-3 rounded-lg border border-lg-error bg-lg-error/10 text-xs text-lg-error">{mcpError}</div>}
+              <div className="flex gap-2">
+                <button onClick={() => setShowMcpWizard(value => !value)} className="px-3 py-1.5 rounded bg-lg-accent text-white text-xs">+ Add MCP Server</button>
+                <button onClick={() => void createMcpStarterPack()} disabled={!mcpConfiguration?.workspaceConfigPath || mcpBusy === 'starter'} className="px-3 py-1.5 rounded bg-lg-success text-white text-xs disabled:opacity-40">{mcpBusy === 'starter' ? 'Creating…' : 'Create local Git/Workspace Starter Pack'}</button>
+              </div>
+              {showMcpWizard && (
+                <div className="p-3 border border-lg-accent/40 rounded-lg bg-lg-accent/5 space-y-3">
+                  <div className="grid grid-cols-2 gap-3"><label className="text-[10px] text-lg-text-dim">Server name<input value={mcpWizardName} onChange={event => setMcpWizardName(event.target.value)} className="mt-1 w-full bg-lg-bg border border-lg-border rounded px-2 py-1.5 text-xs text-lg-text" /></label><label className="text-[10px] text-lg-text-dim">Transport<select value={mcpWizardType} onChange={event => setMcpWizardType(event.target.value as 'stdio' | 'http')} className="mt-1 w-full bg-lg-bg border border-lg-border rounded px-2 py-1.5 text-xs text-lg-text"><option value="stdio">Local stdio</option><option value="http">Streamable HTTP</option></select></label></div>
+                  {mcpWizardType === 'stdio' ? <><label className="block text-[10px] text-lg-text-dim">Command<input value={mcpWizardCommand} onChange={event => setMcpWizardCommand(event.target.value)} className="mt-1 w-full bg-lg-bg border border-lg-border rounded px-2 py-1.5 text-xs text-lg-text font-mono" /></label><label className="block text-[10px] text-lg-text-dim">Arguments, one per line<textarea value={mcpWizardArgs} onChange={event => setMcpWizardArgs(event.target.value)} rows={3} className="mt-1 w-full bg-lg-bg border border-lg-border rounded p-2 text-xs text-lg-text font-mono resize-none" /></label><label className="block text-[10px] text-lg-text-dim">Environment JSON<textarea value={mcpWizardEnv} onChange={event => setMcpWizardEnv(event.target.value)} rows={3} className="mt-1 w-full bg-lg-bg border border-lg-border rounded p-2 text-xs text-lg-text font-mono resize-none" /></label></> : <><label className="block text-[10px] text-lg-text-dim">MCP URL<input value={mcpWizardUrl} onChange={event => setMcpWizardUrl(event.target.value)} className="mt-1 w-full bg-lg-bg border border-lg-border rounded px-2 py-1.5 text-xs text-lg-text font-mono" /></label><label className="flex items-center gap-2 text-xs text-lg-text"><input type="checkbox" checked={mcpWizardAllowRemote} onChange={event => setMcpWizardAllowRemote(event.target.checked)} />Allow non-local HTTPS server</label></>}
+                  <div className="flex justify-end gap-2"><button onClick={() => setShowMcpWizard(false)} className="px-2 py-1 text-xs text-lg-text-dim">Cancel</button><button onClick={() => void addMcpFromWizard()} disabled={mcpBusy === 'wizard'} className="px-3 py-1.5 rounded bg-lg-accent text-white text-xs">Save server</button></div>
+                </div>
+              )}
 
               <div>
                 <div className="flex items-center justify-between mb-2">
@@ -871,8 +1002,7 @@ export function SettingsModal(): JSX.Element | null {
           {activeTab === 'agents' && (
             <div className="space-y-4">
               <div className="p-3 bg-lg-bg border border-lg-border rounded-lg">
-                <h3 className="text-sm font-medium text-lg-text">Skills and Sub-agents</h3>
-                <p className="mt-1 text-xs text-lg-text-dim">Skills inject trusted specialist instructions. Sub-agents run isolated, read-only investigations with fresh context and return findings to the parent agent.</p>
+                <div className="flex items-start justify-between gap-3"><div><h3 className="text-sm font-medium text-lg-text">Skills and Sub-agents</h3><p className="mt-1 text-xs text-lg-text-dim">Skills inject trusted specialist instructions. Sub-agents run isolated, read-only investigations with fresh context and return findings to the parent agent.</p></div><div className="flex gap-2"><button onClick={() => void importWorkspaceSetup()} className="px-2 py-1 rounded bg-lg-surface2 text-xs text-lg-text">Import setup</button><button onClick={() => void exportWorkspaceSetup()} className="px-2 py-1 rounded bg-lg-surface2 text-xs text-lg-text">Export setup</button></div></div>
                 <div className="mt-2 text-[10px] font-mono text-lg-text-dim break-all">Skills: {agentExtensions?.skillsPath || 'Open a workspace'}</div>
                 <div className="text-[10px] font-mono text-lg-text-dim break-all">Agents: {agentExtensions?.agentsPath || 'Open a workspace'}</div>
               </div>
@@ -893,6 +1023,17 @@ export function SettingsModal(): JSX.Element | null {
                   </div>
                 </div>
               </div>
+
+              <div className="flex gap-2"><button onClick={() => setShowSkillWizard(value => !value)} className="px-3 py-1.5 rounded bg-lg-accent text-white text-xs">+ Create Skill</button></div>
+              {showSkillWizard && (
+                <div className="p-3 border border-lg-accent/40 rounded-lg bg-lg-accent/5 space-y-3">
+                  <div className="grid grid-cols-3 gap-3"><label className="text-[10px] text-lg-text-dim">Template<select value={skillWizardTemplate} onChange={event => applySkillTemplate(event.target.value)} className="mt-1 w-full bg-lg-bg border border-lg-border rounded px-2 py-1.5 text-xs text-lg-text"><option value="code-review">Code Review</option><option value="test-writer">Test Writer</option><option value="documentation">Documentation</option><option value="security">Security Audit</option><option value="release">Release Safety</option><option value="ui-review">UI/UX Review</option></select></label><label className="text-[10px] text-lg-text-dim">Name<input value={skillWizardName} onChange={event => setSkillWizardName(event.target.value)} className="mt-1 w-full bg-lg-bg border border-lg-border rounded px-2 py-1.5 text-xs text-lg-text" /></label><label className="text-[10px] text-lg-text-dim">Activation<select value={skillWizardActivation} onChange={event => setSkillWizardActivation(event.target.value as 'auto' | 'manual')} className="mt-1 w-full bg-lg-bg border border-lg-border rounded px-2 py-1.5 text-xs text-lg-text"><option value="auto">Automatic</option><option value="manual">Manual</option></select></label></div>
+                  <label className="block text-[10px] text-lg-text-dim">Description<input value={skillWizardDescription} onChange={event => setSkillWizardDescription(event.target.value)} className="mt-1 w-full bg-lg-bg border border-lg-border rounded px-2 py-1.5 text-xs text-lg-text" /></label>
+                  <div className="grid grid-cols-2 gap-3"><label className="text-[10px] text-lg-text-dim">Triggers, comma separated<input value={skillWizardTriggers} onChange={event => setSkillWizardTriggers(event.target.value)} className="mt-1 w-full bg-lg-bg border border-lg-border rounded px-2 py-1.5 text-xs text-lg-text" /></label><label className="text-[10px] text-lg-text-dim">File globs, one per line<textarea value={skillWizardPatterns} onChange={event => setSkillWizardPatterns(event.target.value)} rows={2} className="mt-1 w-full bg-lg-bg border border-lg-border rounded p-2 text-xs text-lg-text font-mono resize-none" /></label></div>
+                  <label className="block text-[10px] text-lg-text-dim">Instructions<textarea value={skillWizardInstructions} onChange={event => setSkillWizardInstructions(event.target.value)} rows={5} className="mt-1 w-full bg-lg-bg border border-lg-border rounded p-2 text-xs text-lg-text resize-y" /></label>
+                  <div className="flex justify-end gap-2"><button onClick={() => setShowSkillWizard(false)} className="px-2 py-1 text-xs text-lg-text-dim">Cancel</button><button onClick={() => void addSkillFromWizard()} disabled={extensionsBusy === 'skill-wizard'} className="px-3 py-1.5 rounded bg-lg-accent text-white text-xs">Create Skill</button></div>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-4">
                 <div>

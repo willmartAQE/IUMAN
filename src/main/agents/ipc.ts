@@ -3,6 +3,7 @@ import { homedir } from 'os'
 import { join } from 'path'
 import { skillManager } from './skills'
 import { subagentManager } from './subagents'
+import { exportExtensionBundle, restoreExtensionBundle } from '../extensions/bundle'
 import { toolsManager } from '../tools'
 import type { AgentExtensionsConfiguration, SkillsConfigFile } from '@shared/agents'
 
@@ -66,6 +67,9 @@ export function registerAgentExtensionIpcHandlers(): void {
       return { success: false, error: (error as Error).message }
     }
   })
+
+  ipcMain.handle('extensions:exportBundle', async () => exportExtensionBundle())
+  ipcMain.handle('extensions:importBundle', async () => restoreExtensionBundle())
 
   ipcMain.handle('extensions:testAgent', async (_event, id: string, task: string) => {
     try {

@@ -15,6 +15,14 @@ interface AgentBinding {
   effective: EffectiveAgent
 }
 
+export interface SubagentExecutionResult {
+  success: boolean
+  response: string
+  error?: string
+}
+
+export type SubagentExecutor = (agent: SubagentConfig, task: string, context: string) => Promise<SubagentExecutionResult>
+
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/
 const READ_ONLY_TOOLS = ['read_file', 'list_directory', 'search_code', 'web_fetch', 'github_fetch'] as const
 
@@ -58,9 +66,14 @@ export class SubagentManager {
   private effective = new Map<string, EffectiveAgent>()
   private bindings = new Map<string, AgentBinding>()
   private activeAgent: string | null = null
+  private executor: SubagentExecutor | null = null
 
   constructor(userRoot: string = join(homedir(), '.iuman')) {
     this.userRoot = userRoot
+  }
+
+  setExecutor(executor: SubagentExecutor): void {
+    this.executor = executor
   }
 
   async setWorkspace(workspace: string | null): Promise<void> {
@@ -97,6 +110,15 @@ export class SubagentManager {
       kind: 'subagent' as const,
       summary: `${item.agent.modelProfile || 'auto'} · ${(item.agent.allowedTools || []).join(', ') || 'no tools'}`
     }))
+  }
+
+  async revokeWorkspaceTrust(): Promise<void> {
+    if (!this.workspace) return
+    const trust = await this.readTrust()
+    const prefix = `workspace:${this.workspace}:`
+    for (const key of Object.keys(trust)) if (key.startsWith(prefix)) delete trust[key]
+    await this.writeTrust(trust)
+    await this.rebuildBindings()
   }
 
   async trust(id: string): Promise<void> {
@@ -144,40 +166,13 @@ export class SubagentManager {
     const agent = binding.effective.agent
     this.activeAgent = agent.id
     const startedAt = Date.now()
-    let output = ''
-    let executionError: string | undefined
     try {
-      const { modelRouter } = await import('../routing/modelRouter')
-      await modelRouter.route(`${agent.modelProfile || 'auto'} specialized task: ${task}`, 'coding')
-      const { AgentOrchestrator } = await import('../agent/orchestrator')
-      const runner = new AgentOrchestrator({
-        rolePrompt: [
-          agent.systemPrompt,
-          'You are a delegated read-only specialist. Investigate and return precise findings to the parent agent.',
-          'Do not claim to edit files or execute commands. Cite workspace file paths when relevant.'
-        ].join('\n'),
-        allowedTools: agent.allowedTools || [...READ_ONLY_TOOLS],
-        includeDelegates: false,
-        enableHooks: false,
-        maxIterations: agent.maxIterations || 6
-      })
-      runner.setConfig({ requireConfirmation: false })
-      const result = await runner.execute(
-        [{ role: 'user', content: `${task}${context ? `\n\nParent context:\n${context}` : ''}` }],
-        {},
-        token => { output = `${output}${token}`.slice(-50000) },
-        () => {},
-        error => { executionError = error },
-        () => {},
-        () => {},
-        undefined,
-        undefined
-      )
-      const success = result.success && !executionError
-      await this.recordRun({ agentId: agent.id, task, success, durationMs: Date.now() - startedAt, error: result.error || executionError })
-      return success
-        ? { success: true, data: { agent: agent.name, response: output.trim() } }
-        : { success: false, data: { agent: agent.name, response: output.trim() }, error: result.error || executionError || 'Sub-agent failed' }
+      if (!this.executor) throw new Error('Sub-agent executor is not initialized')
+      const result = await this.executor(agent, task, context)
+      await this.recordRun({ agentId: agent.id, task, success: result.success, durationMs: Date.now() - startedAt, error: result.error })
+      return result.success
+        ? { success: true, data: { agent: agent.name, response: result.response.trim() } }
+        : { success: false, data: { agent: agent.name, response: result.response.trim() }, error: result.error || 'Sub-agent failed' }
     } catch (error) {
       const message = (error as Error).message
       await this.recordRun({ agentId: agent.id, task, success: false, durationMs: Date.now() - startedAt, error: message })

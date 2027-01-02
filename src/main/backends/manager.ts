@@ -3,7 +3,7 @@
  * Gestisce i diversi backend LLM: Ollama, vLLM, llama.cpp
  */
 
-import { app } from 'electron'
+import { app, BrowserWindow, dialog } from 'electron'
 import { existsSync } from 'fs'
 import { join } from 'path'
 import type { BackendConfig, BackendType, DownloadProgress, ModelSource } from './types'
@@ -11,6 +11,7 @@ import type { ChatMessage } from '../engine/types'
 import { huggingfaceDownloader } from './huggingface'
 import { llamaCppBackend } from './llamacpp'
 import { vllmBackend } from './vllm'
+import { engineManager } from '../engine/manager'
 
 export type { BackendConfig, BackendType, ChatMessage, DownloadProgress, ModelSource }
 
@@ -123,7 +124,6 @@ class BackendManager {
       case 'ollama':
       default:
         // Per Ollama, usa l'engine manager esistente
-        const { engineManager } = await import('../engine/manager')
         await engineManager.chatStream(messages, onToken, onComplete, onError)
         break
     }
@@ -183,7 +183,6 @@ class BackendManager {
    * Seleziona un file GGUF locale
    */
   async selectLocalModel(): Promise<string | null> {
-    const { dialog, BrowserWindow } = await import('electron')
     const result = await dialog.showOpenDialog(BrowserWindow.getAllWindows()[0], {
       title: 'Select GGUF model',
       filters: [{ name: 'GGUF Files', extensions: ['gguf'] }],

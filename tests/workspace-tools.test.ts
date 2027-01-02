@@ -8,6 +8,7 @@ import { CheckpointManager } from '../src/main/checkpoints/manager'
 import { GitWorkspaceManager } from '../src/main/git/manager'
 import { DiagnosticsManager, parseDiagnosticOutput } from '../src/main/diagnostics/manager'
 import { processAttachmentBuffer } from '../src/main/attachments/extract'
+import { ToolsManager } from '../src/main/tools'
 
 const root = await fs.mkdtemp(join(tmpdir(), 'iuman-workspace-tools-'))
 const workspace = join(root, 'workspace')
@@ -77,6 +78,16 @@ try {
   assert.equal(diagnosticsResult.diagnostics[0].line, 2)
   diagnosticsResult = await diagnostics.run('tests')
   assert.equal(diagnosticsResult.diagnostics[0].source, 'test')
+
+  const commandTools = new ToolsManager()
+  commandTools.setWorkspace(workspace)
+  const pythonResult = await commandTools.runCommand('python -c "print(6 * 7)"')
+  assert.equal(pythonResult.success, true)
+  assert.match(JSON.stringify(pythonResult.data), /42/)
+  assert.match(JSON.stringify(pythonResult.data), /python3/)
+  const failedCommand = await commandTools.runCommand('python -c "import sys; sys.exit(3)"')
+  assert.equal(failedCommand.success, false)
+  assert.match(failedCommand.error || '', /code 3/)
 
   const textAttachment = await processAttachmentBuffer('notes.md', Buffer.from('# Notes\nUse the API.'), 'text/markdown')
   assert.equal(textAttachment.kind, 'text')

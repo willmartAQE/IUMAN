@@ -6,6 +6,52 @@ import { mimeForExtension, processAttachmentBuffer, safeText } from './extract'
 import type { CodingAttachment, AttachmentAnalysisResult } from '@shared/workspace'
 
 export class AttachmentManager {
+  private cache = new Map<string, { attachment: CodingAttachment; createdAt: number }>()
+
+  private remember(attachment: CodingAttachment): CodingAttachment {
+    this.cache.set(attachment.id, { attachment, createdAt: Date.now() })
+    for (const [id, entry] of this.cache) {
+      if (Date.now() - entry.createdAt > 60 * 60 * 1000 || this.cache.size > 50) this.cache.delete(id)
+    }
+    return attachment
+  }
+
+  readAttachment(id: string, offset = 0, limit = 12000): { success: boolean; data?: unknown; error?: string } {
+    const entry = this.cache.get(id)
+    if (!entry) return { success: false, error: 'Attachment is no longer available. Attach it again.' }
+    const safeOffset = Math.max(0, Math.floor(offset))
+    const safeLimit = Math.min(20000, Math.max(1000, Math.floor(limit)))
+    const content = entry.attachment.context
+    return {
+      success: true,
+      data: {
+        id,
+        name: entry.attachment.name,
+        offset: safeOffset,
+        nextOffset: safeOffset + safeLimit < content.length ? safeOffset + safeLimit : null,
+        totalCharacters: content.length,
+        content: content.slice(safeOffset, safeOffset + safeLimit)
+      }
+    }
+  }
+
+  searchAttachment(id: string, query: string): { success: boolean; data?: unknown; error?: string } {
+    const entry = this.cache.get(id)
+    if (!entry) return { success: false, error: 'Attachment is no longer available. Attach it again.' }
+    const needle = query.trim().toLowerCase()
+    if (!needle) return { success: false, error: 'Search query is required' }
+    const content = entry.attachment.context
+    const matches: Array<{ offset: number; excerpt: string }> = []
+    let position = 0
+    while (matches.length < 20) {
+      const index = content.toLowerCase().indexOf(needle, position)
+      if (index < 0) break
+      matches.push({ offset: index, excerpt: content.slice(Math.max(0, index - 250), Math.min(content.length, index + needle.length + 500)) })
+      position = index + needle.length
+    }
+    return { success: true, data: { id, name: entry.attachment.name, query, matches } }
+  }
+
   async selectFiles(): Promise<CodingAttachment[]> {
     const result = await dialog.showOpenDialog(BrowserWindow.getAllWindows()[0], {
       title: 'Attach files to Coding chat',
@@ -23,7 +69,7 @@ export class AttachmentManager {
       const stats = await fs.stat(path)
       total += stats.size
       if (total > 50 * 1024 * 1024) throw new Error('Total attachment size exceeds 50 MB')
-      attachments.push(await processAttachmentBuffer(basename(path), await fs.readFile(path), mimeForExtension(extname(path).toLowerCase())))
+      attachments.push(this.remember(await processAttachmentBuffer(basename(path), await fs.readFile(path), mimeForExtension(extname(path).toLowerCase()))))
     }
     return attachments
   }
@@ -31,7 +77,7 @@ export class AttachmentManager {
   async processClipboardImage(request: { name?: string; mimeType: string; dataBase64: string }): Promise<CodingAttachment> {
     const buffer = Buffer.from(request.dataBase64, 'base64')
     if (!request.mimeType.startsWith('image/')) throw new Error('Clipboard attachment is not an image')
-    return processAttachmentBuffer(request.name || `screenshot-${Date.now()}.png`, buffer, request.mimeType)
+    return this.remember(await processAttachmentBuffer(request.name || `screenshot-${Date.now()}.png`, buffer, request.mimeType))
   }
 
   async analyzeImages(prompt: string, attachments: CodingAttachment[]): Promise<AttachmentAnalysisResult> {

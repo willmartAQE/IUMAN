@@ -1,6 +1,6 @@
 {
   "name": "iuman",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Local-first agentic IDE with adaptive model routing",
   "main": "./out/main/index.js",
   "author": "IUMAN Team",

@@ -81,7 +81,7 @@ The Problems tab runs workspace `typecheck`, `lint`, `test`, or `build` scripts 
 ## Coding Attachments and Screenshots
 Use the paperclip in Coding to attach up to ten files, or paste screenshots directly into the chat input. IUMAN extracts local context from source/text files, JSON/YAML, logs, CSV, PDF, DOCX, XLS/XLSX, and other supported formats. Binary files remain metadata-only.
 
-Images are previewed locally and analyzed with an installed vision-capable Ollama model, preferring `gemma3:4b`. Image analysis transcribes visible text and error messages, then describes UI state, layouts, diagrams, and visual defects before the Coding router switches back to the appropriate coding model. Up to four images and 50 MB total attachments are accepted per message; extracted context is capped before reaching the model.
+Images are previewed locally and analyzed with an installed vision-capable Ollama model, preferring `gemma3:4b`. Image analysis transcribes visible text and error messages, then describes UI state, layouts, diagrams, and visual defects before the Coding router switches back to the appropriate coding model. Extracted documents remain available to the agent through paginated `read_attachment` and `search_attachment` tools, so large PDFs do not require Python or command-line parsing. Up to four images and 50 MB total attachments are accepted per message; model context is capped and loaded on demand.
 
 ## Automatic Updates
 IUMAN checks the latest stable GitHub release at startup, when the app regains focus after five minutes, and every fifteen minutes while running. When a newer version is available, an **Upgrade to x.y.z** button appears beside the IUMAN logo in the title bar. Clicking it:

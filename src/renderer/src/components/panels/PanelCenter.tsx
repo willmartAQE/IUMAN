@@ -431,7 +431,7 @@ function ChatPanel({ activeFile }: { activeFile?: { path: string; name: string; 
       if (submittedAttachments.length > 0) {
         const textSections = submittedAttachments
           .filter(attachment => attachment.kind !== 'image')
-          .map(attachment => attachment.context)
+          .map(attachment => `[Attachment ID: ${attachment.id} | ${attachment.name} | ${attachment.kind}]\n${attachment.context}`)
         const imageResult = await window.iuman.analyzeCodingImages(userPrompt, submittedAttachments)
         if (!imageResult.success && submittedAttachments.some(attachment => attachment.kind === 'image')) {
           throw new Error(imageResult.error || 'Unable to analyze image attachment')

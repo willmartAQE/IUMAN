@@ -3,7 +3,7 @@
  * Tutte le operazioni filesystem sono limitate al workspace aperto.
  */
 
-import { promises as fs } from 'fs'
+import { existsSync, promises as fs } from 'fs'
 import { join, relative, resolve, dirname } from 'path'
 import { spawn } from 'child_process'
 import type { ToolResult, FileInfo, SearchResult } from './types'
@@ -315,6 +315,15 @@ export class ToolsManager {
     }
   }
 
+  private normalizeLocalExecutables(command: string): string {
+    const python3 = ['/opt/homebrew/bin/python3', '/usr/local/bin/python3', '/usr/bin/python3'].find(existsSync)
+    const pip3 = ['/opt/homebrew/bin/pip3', '/usr/local/bin/pip3', '/usr/bin/pip3'].find(existsSync)
+    let normalized = command
+    if (python3) normalized = normalized.replace(/(^|(?:&&|\|\||;)\s*)python3?(?=\s|$)/g, `$1${python3}`)
+    if (pip3) normalized = normalized.replace(/(^|(?:&&|\|\||;)\s*)pip3?(?=\s|$)/g, `$1${pip3}`)
+    return normalized
+  }
+
   /**
    * Esegue un comando shell.
    * @param onChunk callback opzionale invocato man mano che arriva output
@@ -333,8 +342,9 @@ export class ToolsManager {
     // Per ora accettiamo tutti i comandi (la conferma è gestita a livello superiore)
 
     try {
-      const result = await new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
-        const proc = spawn('sh', ['-c', command], {
+      const normalizedCommand = this.normalizeLocalExecutables(command)
+      const result = await new Promise<{ stdout: string; stderr: string; exitCode: number | null }>((resolve, reject) => {
+        const proc = spawn('sh', ['-c', normalizedCommand], {
           cwd: this.workspacePath!,
           env: { ...process.env, TERM: 'xterm-256color' }
         })
@@ -360,18 +370,21 @@ export class ToolsManager {
 
         proc.on('close', (code) => {
           clearTimeout(timer)
-          resolve({ stdout, stderr })
+          resolve({ stdout, stderr, exitCode: code })
         })
 
         proc.on('error', reject)
       })
 
       return {
-        success: true,
+        success: result.exitCode === 0,
         data: {
           stdout: result.stdout.slice(0, 10000), // Limita output
-          stderr: result.stderr.slice(0, 1000)
-        }
+          stderr: result.stderr.slice(0, 1000),
+          exitCode: result.exitCode,
+          commandUsed: normalizedCommand !== command ? normalizedCommand : undefined
+        },
+        error: result.exitCode === 0 ? undefined : `Command exited with code ${result.exitCode}`
       }
     } catch (error) {
       return { success: false, error: `Execution error: ${(error as Error).message}` }
